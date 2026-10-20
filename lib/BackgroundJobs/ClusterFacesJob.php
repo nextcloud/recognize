@@ -7,6 +7,7 @@
 declare(strict_types=1);
 namespace OCA\Recognize\BackgroundJobs;
 
+use OCA\Recognize\Service\ContactLinkService;
 use OCA\Recognize\Service\FaceClusterAnalyzer;
 use OCA\Recognize\Service\Logger;
 use OCA\Recognize\Service\SettingsService;
@@ -36,14 +37,16 @@ final class ClusterFacesJob extends QueuedJob {
 	private LoggerInterface $logger;
 	private SettingsService $settingsService;
 	private ILockingProvider $lockingProvider;
+	private ContactLinkService $contactLinkService;
 
-	public function __construct(ITimeFactory $time, Logger $logger, IJobList $jobList, FaceClusterAnalyzer $clusterAnalyzer, SettingsService $settingsService, ILockingProvider $lockingProvider) {
+	public function __construct(ITimeFactory $time, Logger $logger, IJobList $jobList, FaceClusterAnalyzer $clusterAnalyzer, SettingsService $settingsService, ILockingProvider $lockingProvider, ContactLinkService $contactLinkService) {
 		parent::__construct($time);
 		$this->logger = $logger;
 		$this->jobList = $jobList;
 		$this->clusterAnalyzer = $clusterAnalyzer;
 		$this->settingsService = $settingsService;
 		$this->lockingProvider = $lockingProvider;
+		$this->contactLinkService = $contactLinkService;
 	}
 
 	/**
@@ -78,6 +81,9 @@ final class ClusterFacesJob extends QueuedJob {
 		$moreDetectionsLeft = false;
 		try {
 			$moreDetectionsLeft = $this->clusterAnalyzer->calculateClusters($userId, self::getBatchSize());
+			if ($this->contactLinkService->isAutoLinkingAvailable()) {
+				$this->jobList->add(LinkContactsJob::class, ['userId' => $userId]);
+			}
 		} catch (\Throwable $e) {
 			$this->settingsService->setSetting('clusterFaces.status', 'false');
 			$this->logger->error('Failed to calculate face clusters', ['exception' => $e]);
