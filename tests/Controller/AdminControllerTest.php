@@ -10,6 +10,7 @@ namespace OCA\Recognize\Tests\Controller;
 
 use OCA\Recognize\BackgroundJobs\DownloadModelsJob;
 use OCA\Recognize\Controller\AdminController;
+use OCA\Recognize\Db\ContactFaceMapper;
 use OCA\Recognize\Db\FaceClusterMapper;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCA\Recognize\Db\QueueMapper;
@@ -80,6 +81,7 @@ final class AdminControllerTest extends TestCase {
 			$this->createMock(IBinaryFinder::class),
 			$this->jobRuns,
 			$this->timeFactory,
+			new ContactFaceMapper($db),
 		);
 	}
 
