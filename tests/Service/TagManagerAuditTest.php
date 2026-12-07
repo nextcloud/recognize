@@ -51,6 +51,31 @@ final class TagManagerAuditTest extends TestCase {
 			});
 	}
 
+	public function testGetTagNormalizesWhitespaceBeforeCreation(): void {
+		$tag = $this->createTag('42', 'riding scooter');
+		$this->systemTagManager->expects($this->once())
+			->method('getTag')
+			->with('riding scooter', true, true)
+			->willThrowException(new TagNotFoundException());
+		$this->systemTagManager->expects($this->once())
+			->method('createTag')
+			->with('riding scooter', true, true)
+			->willReturn($tag);
+
+		$this->assertSame($tag, $this->tagManager->getTag("  riding\n\t scooter  "));
+	}
+
+	public function testGetTagReturnsExistingTagWithNormalizedName(): void {
+		$tag = $this->createTag('42', 'riding scooter');
+		$this->systemTagManager->expects($this->once())
+			->method('getTag')
+			->with('riding scooter', true, true)
+			->willReturn($tag);
+		$this->systemTagManager->expects($this->never())->method('createTag');
+
+		$this->assertSame($tag, $this->tagManager->getTag('    riding scooter'));
+	}
+
 	public function testResetClassificationsIsLogged(): void {
 		$this->mockProcessedTag();
 		$this->objectMapper->method('getObjectIdsForTags')->willReturn(['10', '11', '12']);

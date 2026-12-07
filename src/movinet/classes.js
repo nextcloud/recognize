@@ -414,7 +414,7 @@ exports.KINETIC_600_CLASSES = [
 	'riding mechanical bull',
 	'riding mule',
 	'riding or walking with horse',
-	'    riding scooter',
+	'riding scooter',
 	'riding snow blower',
 	'riding unicycle',
 	'ripping paper',

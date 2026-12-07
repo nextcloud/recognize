@@ -33,12 +33,18 @@ final class TagManager {
 	 * @return \OCP\SystemTag\ISystemTag
 	 */
 	public function getTag(string $name) : ISystemTag {
+		$name = $this->normalizeTagName($name);
 		try {
 			$tag = $this->tagManager->getTag($name, true, true);
 		} catch (TagNotFoundException $e) {
 			$tag = $this->tagManager->createTag($name, true, true);
 		}
 		return $tag;
+	}
+
+	private function normalizeTagName(string $name): string {
+		$normalized = preg_replace('/\s+/u', ' ', $name);
+		return trim($normalized ?? $name);
 	}
 
 	/**
