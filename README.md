@@ -90,10 +90,10 @@ Recognize uses
 - App "collaborative tags" enabled
 - For native speed:
   - Processor: x86 64-bit (with support for AVX instructions)
-  - System with glibc (usually the norm on Linux; FreeBSD, Alpine linux and thus also Nextcloud AIO are *not* such systems)
+  - System with glibc (usually the norm on Linux; FreeBSD, Alpine Linux and thus also Nextcloud AIO are *not* such systems)
 - For sub-native speed (using WASM mode)
   - Processor: x86 64-bit, arm64, armv7l (no AVX needed)
-  - System with glibc or musl (incl. Alpine linux and thus also Nextcloud AIO)
+  - System with glibc or musl (incl. Alpine Linux and thus also Nextcloud AIO)
 - ~4GB of free RAM (if you're cutting it close, make sure you have some swap available)
 
 #### Tmp

@@ -314,7 +314,7 @@
 				</NcCheckboxRadioSwitch>
 			</p>
 		</NcSettingsSection>
-		<NcSettingsSection v-if="!settings['taskprocessing.enabled']" :name="t('recognize', 'Tensorflow WASM mode')">
+		<NcSettingsSection v-if="!settings['taskprocessing.enabled']" :name="t('recognize', 'TensorFlow WASM mode')">
 			<p v-if="avx === undefined || platform === undefined || musl === undefined">
 				<span class="icon-loading-small" />&nbsp;&nbsp;&nbsp;&nbsp;{{ t('recognize', 'Checking CPU') }}
 			</p>
@@ -340,10 +340,10 @@
 				</NcCheckboxRadioSwitch>
 			</p>
 			<p>
-				{{ t('recognize', 'Recognize uses Tensorflow for running the machine learning models. Not all installations support Tensorflow, either because the CPU does not support AVX instructions, or because the platform is not x86 (ie. on a Raspberry Pi, which is ARM), or because the Operating System that your nextcloud runs on (when using docker, then that is the OS within the docker image) does not come with GNU lib C (for example Alpine Linux, which is also used by Nextcloud AIO). In most cases, even if your installation does not support native Tensorflow operation, you can still run Tensorflow using WebAssembly (WASM) in Node.js. This is somewhat slower but still works.') }}
+				{{ t('recognize', 'Recognize uses TensorFlow for running the machine learning models. Not all installations support TensorFlow, either because the CPU does not support AVX instructions, or because the platform is not x86 (ie. on a Raspberry Pi, which is ARM), or because the Operating System that your Nextcloud runs on (when using docker, then that is the OS within the docker image) does not come with GNU lib C (for example Alpine Linux, which is also used by Nextcloud AIO). In most cases, even if your installation does not support native TensorFlow operation, you can still run TensorFlow using WebAssembly (WASM) in Node.js. This is somewhat slower but still works.') }}
 			</p>
 		</NcSettingsSection>
-		<NcSettingsSection v-if="!settings['taskprocessing.enabled']" :name="t('recognize', 'Tensorflow GPU mode')">
+		<NcSettingsSection v-if="!settings['taskprocessing.enabled']" :name="t('recognize', 'TensorFlow GPU mode')">
 			<p>
 				<NcCheckboxRadioSwitch v-model="settings['tensorflow.gpu']"
 					type="switch"
@@ -388,10 +388,10 @@
 			</template>
 			<template v-else>
 				<NcNoteCard v-if="nodejs !== false && wasmtensorflow === false" type="warning">
-					{{ t('recognize', 'Could not load Tensorflow WASM in Node.js. Something is wrong with your setup.') }}
+					{{ t('recognize', 'Could not load TensorFlow WASM in Node.js. Something is wrong with your setup.') }}
 				</NcNoteCard>
 				<NcNoteCard v-else-if="wasmtensorflow === true" type="success">
-					{{ t('recognize', 'Tensorflow WASM was loaded successfully into Node.js.') }}
+					{{ t('recognize', 'TensorFlow WASM was loaded successfully into Node.js.') }}
 				</NcNoteCard>
 			</template>
 			<p>
