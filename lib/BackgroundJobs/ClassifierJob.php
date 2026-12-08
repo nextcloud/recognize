@@ -96,7 +96,7 @@ abstract class ClassifierJob extends TimedJob {
 			$files = $this->queue->getFromQueue($model, $storageId, $rootId, 1);
 			if (count($files) === 0) {
 				$this->logger->debug('Removing '.static::class.' with argument ' . var_export($argument, true) . 'from oc_jobs');
-				// `static` to get extending subclasse name
+				// `static` to get extending subclass name
 				$this->jobList->remove(static::class, $argument);
 			}
 		} catch (Exception $e) {

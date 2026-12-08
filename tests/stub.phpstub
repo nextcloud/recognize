@@ -78,7 +78,7 @@ namespace Doctrine\DBAL {
         /**
          * Represents an array of ints to be expanded by Doctrine SQL parsing.
          */
-        public const INTEGER = ParameteClassrType::INTEGER + Connection::ARRAY_PARAM_OFFSET;
+        public const INTEGER = ParameterType::INTEGER + Connection::ARRAY_PARAM_OFFSET;
 
         /**
          * Represents an array of strings to be expanded by Doctrine SQL parsing.

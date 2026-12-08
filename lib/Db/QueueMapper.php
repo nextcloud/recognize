@@ -41,7 +41,7 @@ final class QueueMapper extends QBMapper {
 	}
 
 	public function getTableName():string {
-		throw new \Exception('Invalid invokation: This class handles multiple tables');
+		throw new \Exception('Invalid invocation: This class handles multiple tables');
 	}
 
 	private function getQueueTable(string $model): string {

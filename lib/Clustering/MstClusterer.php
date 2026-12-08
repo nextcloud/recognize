@@ -40,7 +40,7 @@ final class MstClusterer {
 	 * @param float $maxEdgeLength
 	 */
 	public function __construct(array $edges, ?array $mapVerticesToEdges, int $minimumClusterSize, ?float $startingLambda = null, float $minClusterSeparation = 0.1, float $maxEdgeLength = 0.5) {
-		//Ascending sort of edges while perserving original keys.
+		//Ascending sort of edges while preserving original keys.
 		$this->edges = $edges;
 
 		uasort($this->edges, function ($a, $b) {
@@ -235,7 +235,7 @@ final class MstClusterer {
 			unset($this->remainingEdges[$edgeToPrune]);
 		}
 
-		// Prune vertices to edges map (not stricly necessary but saves some memory)
+		// Prune vertices to edges map (not strictly necessary but saves some memory)
 		foreach ($verticesToPrune as $vertexLabel) {
 			unset($this->mapVerticesToEdges[$vertexLabel]);
 		}
@@ -271,7 +271,7 @@ final class MstClusterer {
 			}
 		}
 
-		// Collecting the edges is done in a separate loop to perserve the ordering according to length.
+		// Collecting the edges is done in a separate loop to preserve the ordering according to length.
 		// (See constructor.)
 		$edgesInCluster = [];
 		foreach ($this->remainingEdges as $edgeKey => $edge) {
