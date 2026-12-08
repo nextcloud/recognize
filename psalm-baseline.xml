@@ -902,7 +902,6 @@
     </PossiblyFalseArgument>
     <PossiblyUndefinedVariable>
       <code><![CDATA[$output]]></code>
-      <code><![CDATA[$returnCode]]></code>
     </PossiblyUndefinedVariable>
   </file>
   <file src="lib/Migration/Version010000001Date20250727094721.php">
