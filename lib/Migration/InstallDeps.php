@@ -208,7 +208,7 @@ final class InstallDeps implements IRepairStep {
 		chdir($this->tfjsPath);
 		$cmd = $this->getProxyEnv() . 'PATH='.escapeshellcmd($this->preGypBinaryDir).':'.escapeshellcmd($this->binaryDir).':$PATH ' . escapeshellcmd($nodeBinary) . ' ' . escapeshellarg($this->tfjsInstallScript) . ' cpu ' . escapeshellarg('download');
 		try {
-			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking sterr
+			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking stderr
 		} catch (\Throwable $e) {
 			$this->logger->error('Failed to install Tensorflow.js: '.$e->getMessage(), ['exception' => $e]);
 			throw new \Exception('Failed to install Tensorflow.js: '.$e->getMessage());
@@ -225,7 +225,7 @@ final class InstallDeps implements IRepairStep {
 		chdir($this->tfjsGPUPath);
 		$cmd = $this->getProxyEnv() . 'PATH='.escapeshellcmd($this->preGypBinaryDir).':'.escapeshellcmd($this->binaryDir).':$PATH ' . escapeshellcmd($nodeBinary) . ' ' . escapeshellarg($this->tfjsGpuInstallScript) . ' gpu ' . escapeshellarg('download');
 		try {
-			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking sterr
+			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking stderr
 		} catch (\Throwable $e) {
 			$this->logger->error('Failed to install Tensorflow.js for GPU: '.$e->getMessage(), ['exception' => $e]);
 			throw new \Exception('Failed to install Tensorflow.js for GPU: '.$e->getMessage());
@@ -242,7 +242,7 @@ final class InstallDeps implements IRepairStep {
 		chdir($this->ffmpegDir);
 		$cmd = $this->getProxyEnv() . escapeshellcmd($nodeBinary) . ' ' . escapeshellarg($this->ffmpegInstallScript);
 		try {
-			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking sterr
+			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking stderr
 		} catch (\Throwable $e) {
 			$this->logger->error('Failed to install ffmpeg: '.$e->getMessage(), ['exception' => $e]);
 			throw new \Exception('Failed to install ffmpeg: '.$e->getMessage());

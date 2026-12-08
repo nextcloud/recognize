@@ -121,7 +121,7 @@ const labels = uniq(flatten(Object.entries(rules)
 	console.log({ worstLabels })
 
 	if (process.env.RECOGNIZE_PUREJS === 'true') {
-		// In pureJS mdoe we're using a lighter model which is slightly worse
+		// In pureJS mode we're using a lighter model which is slightly worse
 		if (balancedAccuracy < 0.75) {
 			process.exit(1)
 		}

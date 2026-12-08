@@ -135,7 +135,7 @@ final class FsActionService {
 					}
 					break;
 				default:
-					$this->logger->error('Failed to process action: Unkown action type ' . $action::class);
+					$this->logger->error('Failed to process action: Unknown action type ' . $action::class);
 					break;
 			}
 

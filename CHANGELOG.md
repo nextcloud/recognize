@@ -273,7 +273,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * fix(DAV): Don't make clients load vector data
 * Fix(l10n): Update translations from Transifex
 * fix(FileListener): Listen to file movements across share boundaries
-* fix plsatform check (Thanks to @mr-bryn)
+* fix platform check (Thanks to @mr-bryn)
 * Fixed spelling mistake in appinfo/routes.php (Thanks to @asp.nut)
 * fix(InstallDeps): Use ffmpegDir to install FFmpeg
 
@@ -447,7 +447,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
  - Prevent null nodes in MrdBallTree
- - Fix: Recognize tries to download non-existend nodejs file
+ - Fix: Recognize tries to download non-existent nodejs file
  - chore(README): Be more specific that the app only works in WASM mode on AIO
  - Classifier: Don't override env vars with every var we set
  - classifier_musicnn: Always use PUREJS variable instead of env var
@@ -766,7 +766,7 @@ Drop support for Nextcloud 24
 - info.xml: Add instruction about post-install steps
 
 ### Fixed
-- FileFinder: Fail graciously when storage is not available
+- FileFinder: Fail gracefully when storage is not available
 - FileFinder: Only check original owner for shares
 - ViewAdmin: Clarify node path setting description
 - ViewAdmin: Add examples for each tagging setting
@@ -913,7 +913,7 @@ Drop support for Nextcloud 24
 
 ### Fixed
 - Reduce bundle size
-- Disable GPU accelaration for now
+- Disable GPU acceleration for now
 
 
 ## 1.6.0

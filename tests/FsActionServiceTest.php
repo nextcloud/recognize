@@ -69,7 +69,7 @@ class FsActionServiceTest extends TestCase {
 		foreach ($this->userFolder->getDirectoryListing() as $node) {
 			$node->delete();
 		}
-		\OCP\Server::get(\OCA\Files_Trashbin\Trashbin::class)->deleteAll();
+		\OCA\Files_Trashbin\Trashbin::deleteAll(\OCP\Server::get(\OCP\IUserManager::class)->get(self::OWNER));
 		$this->refreshMounts(self::RECIPIENT);
 
 		foreach (['recognize_face_detections', FsMove::$tableName, FsAccessUpdate::$tableName, FsCreation::$tableName, FsDeletion::$tableName] as $table) {

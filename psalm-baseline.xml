@@ -909,9 +909,6 @@
     <MissingReturnType>
       <code><![CDATA[postSchemaChange]]></code>
     </MissingReturnType>
-    <MixedArgument>
-      <code><![CDATA[IQueryBuilder::PARAM_INT_ARRAY]]></code>
-    </MixedArgument>
   </file>
   <file src="lib/Service/DownloadModelsService.php">
     <MixedArgument>
