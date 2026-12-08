@@ -91,7 +91,7 @@ class ClassifierTest extends TestCase {
 				// noop
 			}
 		}
-		\OCP\Server::get(\OCA\Files_Trashbin\Trashbin::class)->deleteAll();
+		\OCA\Files_Trashbin\Trashbin::deleteAll(\OCP\Server::get(\OCP\IUserManager::class)->get(self::TEST_USER1));
 		$this->queue->clearQueue(ImagenetClassifier::MODEL_NAME);
 		$this->queue->clearQueue(LandmarksClassifier::MODEL_NAME);
 		$this->queue->clearQueue(MovinetClassifier::MODEL_NAME);
