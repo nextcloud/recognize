@@ -14,6 +14,7 @@ use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\SystemTag\ISystemTag;
 use OCP\SystemTag\ISystemTagManager;
 use OCP\SystemTag\ISystemTagObjectMapper;
+use OCP\SystemTag\TagAlreadyExistsException;
 use OCP\SystemTag\TagNotFoundException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -33,10 +34,12 @@ final class TagManagerAuditTest extends TestCase {
 		$this->tagManager = new TagManager($this->systemTagManager, $this->objectMapper, $this->eventDispatcher);
 	}
 
-	private function createTag(string $id, string $name = 'tag'): ISystemTag&MockObject {
+	private function createTag(string $id, string $name = 'tag', bool $visible = true, bool $assignable = true): ISystemTag&MockObject {
 		$tag = $this->createMock(ISystemTag::class);
 		$tag->method('getId')->willReturn($id);
 		$tag->method('getName')->willReturn($name);
+		$tag->method('isUserVisible')->willReturn($visible);
+		$tag->method('isUserAssignable')->willReturn($assignable);
 		return $tag;
 	}
 
@@ -49,6 +52,75 @@ final class TagManagerAuditTest extends TestCase {
 				}
 				throw new TagNotFoundException();
 			});
+	}
+
+	public function testGetTagReturnsExistingTag(): void {
+		$tag = $this->createTag('42', 'cat');
+		$this->systemTagManager->expects($this->once())->method('getTag')->with('cat', true, true)->willReturn($tag);
+		$this->systemTagManager->expects($this->never())->method('createTag');
+
+		$this->assertSame($tag, $this->tagManager->getTag('cat'));
+	}
+
+	public function testGetTagCreatesMissingTag(): void {
+		$tag = $this->createTag('42', 'cat');
+		$this->systemTagManager->method('getTag')->willThrowException(new TagNotFoundException());
+		$this->systemTagManager->expects($this->once())->method('createTag')->with('cat', true, true)->willReturn($tag);
+
+		$this->assertSame($tag, $this->tagManager->getTag('cat'));
+	}
+
+	public function testGetTagSanitizesNameBeforeLookup(): void {
+		$tag = $this->createTag('42', 'riding scooter');
+		$this->systemTagManager->expects($this->once())
+			->method('getTag')
+			->with('riding scooter', true, true)
+			->willReturn($tag);
+
+		$this->assertSame($tag, $this->tagManager->getTag("    riding \t\n scooter "));
+	}
+
+	public function testGetTagReusesExistingTagWithDifferentCase(): void {
+		$existing = $this->createTag('42', 'Riding Scooter');
+		$this->systemTagManager->method('getTag')->willThrowException(new TagNotFoundException());
+		$this->systemTagManager->method('createTag')->willThrowException(new TagAlreadyExistsException());
+		$this->systemTagManager->expects($this->once())
+			->method('getAllTags')
+			->with(null, 'riding scooter')
+			->willReturn([
+				'41' => $this->createTag('41', 'riding scooters'),
+				'42' => $existing,
+			]);
+
+		$this->assertSame($existing, $this->tagManager->getTag('riding scooter'));
+	}
+
+	public function testGetTagPrefersVisibleAssignableExistingTag(): void {
+		$restricted = $this->createTag('41', 'cat', true, false);
+		$public = $this->createTag('42', 'Cat');
+		$this->systemTagManager->method('getTag')->willThrowException(new TagNotFoundException());
+		$this->systemTagManager->method('createTag')->willThrowException(new TagAlreadyExistsException());
+		$this->systemTagManager->method('getAllTags')->willReturn(['41' => $restricted, '42' => $public]);
+
+		$this->assertSame($public, $this->tagManager->getTag('cat'));
+	}
+
+	public function testGetTagFallsBackToRestrictedExistingTag(): void {
+		$restricted = $this->createTag('41', 'cat', false, false);
+		$this->systemTagManager->method('getTag')->willThrowException(new TagNotFoundException());
+		$this->systemTagManager->method('createTag')->willThrowException(new TagAlreadyExistsException());
+		$this->systemTagManager->method('getAllTags')->willReturn(['41' => $restricted]);
+
+		$this->assertSame($restricted, $this->tagManager->getTag('cat'));
+	}
+
+	public function testGetTagRethrowsWhenExistingTagCannotBeFound(): void {
+		$this->systemTagManager->method('getTag')->willThrowException(new TagNotFoundException());
+		$this->systemTagManager->method('createTag')->willThrowException(new TagAlreadyExistsException());
+		$this->systemTagManager->method('getAllTags')->willReturn([]);
+		$this->expectException(TagAlreadyExistsException::class);
+
+		$this->tagManager->getTag('cat');
 	}
 
 	public function testResetClassificationsIsLogged(): void {

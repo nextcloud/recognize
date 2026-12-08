@@ -13,7 +13,9 @@ use OCP\EventDispatcher\IEventDispatcher;
 use OCP\SystemTag\ISystemTag;
 use OCP\SystemTag\ISystemTagManager;
 use OCP\SystemTag\ISystemTagObjectMapper;
+use OCP\SystemTag\TagAlreadyExistsException;
 use OCP\SystemTag\TagNotFoundException;
+use OCP\Util;
 
 final class TagManager {
 	public const RECOGNIZED_TAG = 'Tagged by recognize v3.0.0';
@@ -33,12 +35,40 @@ final class TagManager {
 	 * @return \OCP\SystemTag\ISystemTag
 	 */
 	public function getTag(string $name) : ISystemTag {
+		// Normalize the name the same way ISystemTagManager::createTag() does,
+		// otherwise the exact-match lookup below misses tags that createTag() considers existing
+		$name = Util::sanitizeWordsAndEmojis($name);
 		try {
-			$tag = $this->tagManager->getTag($name, true, true);
-		} catch (TagNotFoundException $e) {
-			$tag = $this->tagManager->createTag($name, true, true);
+			return $this->tagManager->getTag($name, true, true);
+		} catch (TagNotFoundException) {
 		}
-		return $tag;
+		try {
+			return $this->tagManager->createTag($name, true, true);
+		} catch (TagAlreadyExistsException $e) {
+			// createTag() matches case-insensitively and regardless of visibility/assignability,
+			// while getTag() only matches exactly: reuse the tag that already exists
+			$existingTag = $this->findExistingTag($name);
+			if ($existingTag === null) {
+				throw $e;
+			}
+			return $existingTag;
+		}
+	}
+
+	private function findExistingTag(string $name): ?ISystemTag {
+		// The name column is 64 bytes long, longer names are stored truncated
+		$candidateNames = array_unique([mb_strtolower($name), mb_strtolower(substr($name, 0, 64))]);
+		$fallback = null;
+		foreach ($this->tagManager->getAllTags(null, substr($name, 0, 64)) as $tag) {
+			if (!in_array(mb_strtolower($tag->getName()), $candidateNames, true)) {
+				continue;
+			}
+			if ($tag->isUserVisible() && $tag->isUserAssignable()) {
+				return $tag;
+			}
+			$fallback ??= $tag;
+		}
+		return $fallback;
 	}
 
 	/**
