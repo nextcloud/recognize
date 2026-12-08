@@ -7,6 +7,7 @@ use Nextcloud\CodingStandard\Config;
 
 $config = new Config();
 $config
+	->setUnsupportedPhpVersionAllowed(true)
 	->getFinder()
 	->notPath('build')
 	->notPath('l10n')
