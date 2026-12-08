@@ -90,7 +90,7 @@
     "The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~100 or more, in WASM mode ~20 is recommended)" : "Die Anzahl der zu verarbeitenden Dateien pro Aufgabenlauf (ein Job wird alle 5 Minuten eingeplant; für den normalen Betrieb ~100 oder mehr, im WASM-Modus wird ~20 empfohlen)",
     "Enable landmark recognition (e.g. Eiffel Tower, Golden Gate Bridge)" : "Wahrzeichenerkennung aktivieren (z. B. Eiffelturm, Golden Gate Bridge)",
     "Audio tagging" : "Audio-Markierung",
-    "Audio recognition is working." : "Videoerkennung funktionsfähig.",
+    "Audio recognition is working." : "Audioerkennung funktionsfähig.",
     "An error occurred during audio recognition, please check the Nextcloud logs." : "Es ist ein Fehler bei der Audioerkennung aufgetreten, bitte überprüfe die Nextcloud-Protokolle.",
     "Waiting for status reports on audio recognition. If this message persists beyond 15 minutes, please check the Nextcloud logs." : "Warten auf Statusberichte zur Videoerkennung. Wenn diese Meldung länger als 15 Minuten anhält, überprüfe bitte die Nextcloud-Protokolle.",
     "Music genre recognition:" : "Erkennung des Musikgenres:",
