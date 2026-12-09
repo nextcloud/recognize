@@ -24,6 +24,11 @@ final class ContactPhotoAnalyzer {
 	/** Contact photos larger than this are scaled down before they are analyzed. */
 	public const MAX_IMAGE_DIMENSION = 1024;
 	/**
+	 * Contact photos with more pixels than this are not decoded at all, as
+	 * decoding them could exhaust the memory of the process.
+	 */
+	public const MAX_SOURCE_PIXELS = 16_000_000;
+	/**
 	 * When a contact photo shows several faces, the largest one is only used when
 	 * its area is at least this many times the area of the second largest one.
 	 */
@@ -89,30 +94,32 @@ final class ContactPhotoAnalyzer {
 
 		$paths = [];
 		$results = [];
-		foreach ($imagesByKey as $key => $imageData) {
-			$path = $this->writeTemporaryJpeg($imageData);
-			if ($path === null) {
-				$results[$key] = ['vector' => null, 'faceCount' => 0];
-				continue;
+		try {
+			foreach ($imagesByKey as $key => $imageData) {
+				$path = $this->writeTemporaryJpeg($imageData);
+				if ($path === null) {
+					$results[$key] = ['vector' => null, 'faceCount' => 0];
+					continue;
+				}
+				$paths[$key] = $path;
 			}
-			$paths[$key] = $path;
-		}
 
-		if (count($paths) > 0) {
-			$timeout = $this->settingsService->getSetting('tensorflow.purejs') === 'true'
-				? ClusteringFaceClassifier::IMAGE_PUREJS_TIMEOUT
-				: ClusteringFaceClassifier::IMAGE_TIMEOUT;
-			try {
-				$faces = $this->faceClassifier->classifyLocalFiles(ClusteringFaceClassifier::MODEL_NAME, array_values($paths), $timeout);
-			} catch (\ErrorException|\RuntimeException $e) {
-				throw new Exception('Could not analyze contact photos: ' . $e->getMessage(), 0, $e);
-			} finally {
-				foreach ($paths as $path) {
-					@unlink($path);
+			if (count($paths) > 0) {
+				$timeout = $this->settingsService->getSetting('tensorflow.purejs') === 'true'
+					? ClusteringFaceClassifier::IMAGE_PUREJS_TIMEOUT
+					: ClusteringFaceClassifier::IMAGE_TIMEOUT;
+				try {
+					$faces = $this->faceClassifier->classifyLocalFiles(ClusteringFaceClassifier::MODEL_NAME, array_values($paths), $timeout);
+				} catch (\ErrorException|\RuntimeException $e) {
+					throw new Exception('Could not analyze contact photos: ' . $e->getMessage(), 0, $e);
+				}
+				foreach (array_keys($paths) as $i => $key) {
+					$results[$key] = $this->pickFace(is_array($faces[$i]) ? $faces[$i] : []);
 				}
 			}
-			foreach (array_keys($paths) as $i => $key) {
-				$results[$key] = $this->pickFace(is_array($faces[$i]) ? $faces[$i] : []);
+		} finally {
+			foreach ($paths as $path) {
+				@unlink($path);
 			}
 		}
 
@@ -125,6 +132,15 @@ final class ContactPhotoAnalyzer {
 	 * @return string|null The path, or null when the data is not a readable image
 	 */
 	private function writeTemporaryJpeg(string $imageData): ?string {
+		$size = @getimagesizefromstring($imageData);
+		if ($size === false) {
+			$this->logger->debug('Contact photo is not a readable image');
+			return null;
+		}
+		if ($size[0] <= 0 || $size[1] <= 0 || $size[0] * $size[1] > self::MAX_SOURCE_PIXELS) {
+			$this->logger->debug('Contact photo of ' . $size[0] . 'x' . $size[1] . ' pixels is too large to be analyzed');
+			return null;
+		}
 		$image = @imagecreatefromstring($imageData);
 		if ($image === false) {
 			$this->logger->debug('Contact photo could not be decoded as an image');

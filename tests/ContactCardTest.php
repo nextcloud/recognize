@@ -26,6 +26,13 @@ class ContactCardTest extends TestCase {
 		self::assertSame('Jane Q. Doe', $card->getDisplayName());
 	}
 
+	public function testContactWithoutNameHasNoName(): void {
+		$card = $this->card("BEGIN:VCARD\r\nVERSION:4.0\r\nUID:4f1c2a9e-0000-4000-8000-000000000000\r\nEND:VCARD\r\n", '4f1c2a9e-0000-4000-8000-000000000000');
+		self::assertSame('', $card->getName());
+		// The UID is still shown where a contact needs a label
+		self::assertSame('4f1c2a9e-0000-4000-8000-000000000000', $card->getDisplayName());
+	}
+
 	public function testUidIsReadFromCardWhenNotGiven(): void {
 		$card = $this->card("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:from-card\r\nFN:Jane\r\nEND:VCARD\r\n", null);
 		self::assertSame('from-card', $card->getUid());
