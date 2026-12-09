@@ -71,7 +71,7 @@ final class LinkContacts extends Command {
 			$this->logger->info('Linking face clusters of user ' . $userId . ' to contacts');
 			try {
 				$report = $this->contactLinkService->linkContactsForUser($userId);
-				$output->writeln($userId . ': ' . $report['linked'] . ' linked, ' . $report['analyzed'] . ' contact photos analyzed, ' . $report['ambiguous'] . ' ambiguous');
+				$output->writeln($userId . ': ' . $report['linked'] . ' linked, ' . $report['analyzed'] . ' contact photos analyzed, ' . $report['ambiguous'] . ' ambiguous, ' . $report['unlinked'] . ' links to removed contacts dropped');
 			} catch (\Throwable $e) {
 				$this->logger->error($e->getMessage(), ['exception' => $e]);
 			}

@@ -37,6 +37,28 @@ final class ContactFaceMapper extends QBMapper {
 	}
 
 	/**
+	 * @return list<ContactFace>
+	 * @throws Exception
+	 */
+	public function findByUserId(string $userId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(ContactFace::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId)));
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	public function deleteByUserId(string $userId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId)))
+			->executeStatement();
+	}
+
+	/**
 	 * @throws Exception
 	 */
 	public function deleteAll(): void {

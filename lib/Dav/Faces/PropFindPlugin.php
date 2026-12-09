@@ -26,6 +26,7 @@ use OCP\ITagManager;
 use OCP\ITags;
 use OCP\IUserSession;
 use OCP\Security\ICrypto;
+use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\ICollection;
@@ -66,8 +67,8 @@ final class PropFindPlugin extends ServerPlugin {
 		private IAppConfig $appConfig,
 		private ITagManager $tagManager,
 		private IUserSession $userSession,
-		private ContactLinkService $contactLinkService,
-		private ContactsService $contactsService,
+		// Contact linking needs many services, which are only resolved when a person is requested
+		private ContainerInterface $container,
 	) {
 	}
 
@@ -186,10 +187,14 @@ final class PropFindPlugin extends ServerPlugin {
 			$propFind->handle(self::FACE_CLUSTER_ID_PROPERTYNAME, fn () => $node->getCluster()->getId());
 			$propFind->handle(self::FACE_CONTACT_PROPERTYNAME, function () use ($node): string {
 				$cluster = $node->getCluster();
-				$contact = $this->contactLinkService->getLinkedContact($cluster);
+				/** @var ContactLinkService $contactLinkService */
+				$contactLinkService = $this->container->get(ContactLinkService::class);
+				$contact = $contactLinkService->getLinkedContact($cluster);
+				/** @var ContactsService $contactsService */
+				$contactsService = $this->container->get(ContactsService::class);
 				return json_encode([
 					'linkSource' => $cluster->getContactLinkSource(),
-					'contact' => $contact !== null ? $this->contactsService->serializeContact($cluster->getUserId(), $contact) : null,
+					'contact' => $contact !== null ? $contactsService->serializeContact($cluster->getUserId(), $contact) : null,
 				], \JSON_THROW_ON_ERROR | \JSON_INVALID_UTF8_SUBSTITUTE);
 			});
 		}

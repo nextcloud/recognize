@@ -11,6 +11,8 @@ use OCA\DAV\CardDAV\CardDavBackend;
 use OCA\Recognize\Contacts\ContactCard;
 use OCA\Recognize\Exception\Exception;
 use OCP\App\IAppManager;
+use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\IDBConnection;
 use OCP\IURLGenerator;
 use Sabre\VObject\Component\VCard;
 
@@ -22,6 +24,8 @@ use Sabre\VObject\Component\VCard;
  */
 final class ContactsService {
 	private const READ_ONLY_PROPERTY = '{http://owncloud.org/ns}read-only';
+	/** Cards loaded at once when going through an address book. */
+	private const CARD_CHUNK_SIZE = 100;
 
 	/** @var array<string, list<array{id: int, uri: string, displayName: string, readOnly: bool}>> */
 	private array $addressBooksByUser = [];
@@ -30,6 +34,7 @@ final class ContactsService {
 		private CardDavBackend $cardDavBackend,
 		private IURLGenerator $urlGenerator,
 		private IAppManager $appManager,
+		private IDBConnection $db,
 	) {
 	}
 
@@ -72,24 +77,47 @@ final class ContactsService {
 	}
 
 	/**
-	 * All contacts of one address book of the user.
+	 * All contacts of one address book of the user, loaded a few at a time so
+	 * large address books do not have to fit into memory at once.
 	 *
-	 * @return list<ContactCard>
+	 * @return \Generator<int, ContactCard>
+	 * @throws \OCP\DB\Exception
 	 */
-	public function getContacts(string $userId, string $addressBookUri): array {
+	public function iterateContacts(string $userId, string $addressBookUri): \Generator {
 		$book = $this->findAddressBook($userId, $addressBookUri);
 		if ($book === null) {
-			return [];
+			return;
 		}
-		$cards = [];
-		/** @var array<string, mixed> $row */
-		foreach ($this->cardDavBackend->getCards($book['id']) as $row) {
-			$card = $this->rowToCard($book, $row);
-			if ($card !== null) {
-				$cards[] = $card;
+		$lastId = 0;
+		do {
+			// The CardDAV backend can only list the cards of a book with their data,
+			// so the URIs are read in chunks and the cards fetched by URI
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('id', 'uri')
+				->from('cards')
+				->where($qb->expr()->eq('addressbookid', $qb->createNamedParameter($book['id'], IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->gt('id', $qb->createNamedParameter($lastId, IQueryBuilder::PARAM_INT)))
+				->orderBy('id')
+				->setMaxResults(self::CARD_CHUNK_SIZE);
+			$result = $qb->executeQuery();
+			$uris = [];
+			while ($row = $result->fetch()) {
+				$lastId = (int)$row['id'];
+				$uris[] = (string)$row['uri'];
 			}
-		}
-		return $cards;
+			$result->closeCursor();
+			if (count($uris) === 0) {
+				return;
+			}
+
+			/** @var array<string, mixed> $row */
+			foreach ($this->cardDavBackend->getMultipleCards($book['id'], $uris) as $row) {
+				$card = $this->rowToCard($book, $row);
+				if ($card !== null) {
+					yield $card;
+				}
+			}
+		} while (count($uris) === self::CARD_CHUNK_SIZE);
 	}
 
 	/**

@@ -74,7 +74,18 @@ final class ContactCard {
 		return $this->vCard;
 	}
 
+	/**
+	 * The name to show for the contact, which is its UID when it has no name.
+	 */
 	public function getDisplayName(): string {
+		$name = $this->getName();
+		return $name !== '' ? $name : $this->getUid();
+	}
+
+	/**
+	 * The name of the contact from its FN or N property, or an empty string when it has none.
+	 */
+	public function getName(): string {
 		$vCard = $this->getVCard();
 		$fn = isset($vCard->FN) ? trim((string)$vCard->FN) : '';
 		if ($fn !== '') {
@@ -88,7 +99,7 @@ final class ContactCard {
 				return implode(' ', $ordered);
 			}
 		}
-		return $this->getUid();
+		return '';
 	}
 
 	public function hasPhoto(): bool {

@@ -12,6 +12,7 @@ use OCA\DAV\Events\SabrePluginAddEvent;
 use OCA\Recognize\Capabilities;
 use OCA\Recognize\Dav\Faces\PropFindPlugin;
 use OCA\Recognize\Hooks\FileListener;
+use OCA\Recognize\Hooks\UserDeletedListener;
 use OCA\Recognize\TaskProcessing\AudioClassificationTaskType;
 use OCA\Recognize\TaskProcessing\ImageClassificationTaskType;
 use OCA\Recognize\TaskProcessing\ImageFaceRecognitionTaskType;
@@ -31,6 +32,7 @@ use OCP\Files\Events\Node\NodeRenamedEvent;
 use OCP\Files\Events\NodeRemovedFromCache;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
+use OCP\User\Events\UserDeletedEvent;
 
 final class Application extends App implements IBootstrap {
 	public const APP_ID = 'recognize';
@@ -66,6 +68,8 @@ final class Application extends App implements IBootstrap {
 		$context->registerServiceAlias('principalBackend', Principal::class);
 
 		$context->registerCapability(Capabilities::class);
+
+		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
 
 		$context->registerTaskProcessingTaskType(ImageClassificationTaskType::class);
 		$context->registerTaskProcessingTaskType(VideoClassificationTaskType::class);

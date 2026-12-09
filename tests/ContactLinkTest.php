@@ -66,7 +66,8 @@ class ContactLinkTest extends TestCase {
 	}
 
 	private function createContact(string $uid, string $name): ContactCard {
-		return new ContactCard(1, 'contacts', 'Contacts', false, $uid . '.vcf', $uid, "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:$uid\r\nFN:$name\r\nEND:VCARD\r\n");
+		$fn = $name !== '' ? "FN:$name\r\n" : '';
+		return new ContactCard(1, 'contacts', 'Contacts', false, $uid . '.vcf', $uid, "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:$uid\r\n{$fn}END:VCARD\r\n");
 	}
 
 	public function testManualLinkAndUnlink(): void {
@@ -125,6 +126,50 @@ class ContactLinkTest extends TestCase {
 
 		self::assertCount(0, $this->faceClusterMapper->findAutoLinkCandidatesByUserId(self::TEST_USER1));
 		self::assertContains(self::TEST_USER1, $this->faceClusterMapper->findUserIds());
+	}
+
+	public function testContactNamesAreMadeSafeForPersonNames(): void {
+		self::assertSame('AC-DC', ContactLinkService::titleFromName('AC/DC'));
+		self::assertSame('Anna - Work', ContactLinkService::titleFromName("  Anna /\tWork\n"));
+		self::assertNull(ContactLinkService::titleFromName(''));
+		self::assertNull(ContactLinkService::titleFromName('..'));
+		self::assertNull(ContactLinkService::titleFromName('12345'));
+
+		$cluster = $this->createCluster('');
+		$cluster = $this->contactLinkService->linkCluster($cluster, $this->createContact('uid-acdc', 'AC/DC'), FaceCluster::LINK_SOURCE_AUTO);
+		self::assertSame('AC-DC', $cluster->getTitle());
+	}
+
+	public function testContactWithoutNameDoesNotNamePerson(): void {
+		$cluster = $this->createCluster('');
+		$cluster = $this->contactLinkService->linkCluster($cluster, $this->createContact('4f1c2a9e-0000-4000-8000-000000000000', ''), FaceCluster::LINK_SOURCE_AUTO);
+		self::assertSame('', $cluster->getTitle());
+		self::assertTrue($cluster->isLinked());
+	}
+
+	public function testAutomaticLinksToMissingContactsAreRemoved(): void {
+		// The test user has no address books, so no linked contact can be found
+		$auto = $this->createCluster('Auto');
+		$this->contactLinkService->linkCluster($auto, $this->createContact('uid-gone', 'Gone'), FaceCluster::LINK_SOURCE_AUTO);
+		$manual = $this->createCluster('Manual');
+		$this->contactLinkService->linkCluster($manual, $this->createContact('uid-kept', 'Kept'), FaceCluster::LINK_SOURCE_MANUAL);
+
+		$removed = 0;
+		$linked = $this->contactLinkService->removeStaleLinks(self::TEST_USER1, $removed);
+		self::assertSame(1, $removed);
+		self::assertCount(1, $linked);
+
+		$auto = $this->faceClusterMapper->find($auto->getId());
+		self::assertFalse($auto->isLinked());
+		self::assertNull($auto->getContactLinkSource());
+		// The cluster can be linked automatically again
+		$candidateIds = array_map(static fn (FaceCluster $c): int => $c->getId(), $this->faceClusterMapper->findAutoLinkCandidatesByUserId(self::TEST_USER1));
+		self::assertContains($auto->getId(), $candidateIds);
+
+		// A link the user made is kept
+		$manual = $this->faceClusterMapper->find($manual->getId());
+		self::assertTrue($manual->isLinked());
+		self::assertSame('uid-kept', $manual->getContactUid());
 	}
 
 	public function testDeletingClusterRemovesLink(): void {

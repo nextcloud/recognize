@@ -70,25 +70,33 @@ final class ContactLinkService {
 	 * other one, and no other contact matches that cluster. Everything else is left
 	 * for the user to decide.
 	 *
-	 * @return array{linked: int, analyzed: int, ambiguous: int}
+	 * Automatic links to contacts the user can no longer see are removed first, so
+	 * those clusters can be linked again, and the cached faces of contacts that are
+	 * gone or have no photo anymore are deleted.
+	 *
+	 * @return array{linked: int, analyzed: int, ambiguous: int, unlinked: int}
 	 * @throws \OCP\DB\Exception
 	 * @throws Exception When the contact photos cannot be analyzed
 	 */
 	public function linkContactsForUser(string $userId): array {
-		$report = ['linked' => 0, 'analyzed' => 0, 'ambiguous' => 0];
+		$report = ['linked' => 0, 'analyzed' => 0, 'ambiguous' => 0, 'unlinked' => 0];
 
 		if (!$this->analyzer->isAvailable()) {
 			$this->logger->debug('Not linking contacts of user ' . $userId . ': ' . $this->analyzer->getUnavailableReason());
 			return $report;
 		}
 
+		$linkedContacts = $this->removeStaleLinks($userId, $report['unlinked']);
+
+		/** @var array<string, ContactFace> $cachedFaces */
+		$cachedFaces = [];
+		foreach ($this->contactFaceMapper->findByUserId($userId) as $face) {
+			$cachedFaces[self::contactKey($face->getAddressBook(), $face->getContactUid())] = $face;
+		}
+
 		$candidates = [];
 		foreach ($this->clusterMapper->findAutoLinkCandidatesByUserId($userId) as $cluster) {
 			$candidates[$cluster->getId()] = $cluster;
-		}
-		if (count($candidates) === 0) {
-			$this->logger->debug('No face clusters of user ' . $userId . ' left to link to a contact');
-			return $report;
 		}
 
 		$dimensions = $this->analyzer->getDimensions();
@@ -100,88 +108,147 @@ final class ContactLinkService {
 			}
 			$centroids[$clusterId] = FaceClusterAnalyzer::calculateCentroidOfDetections($sample);
 		}
-		if (count($centroids) === 0) {
+
+		if (count($centroids) === 0 && count($cachedFaces) === 0) {
+			$this->logger->debug('No face clusters of user ' . $userId . ' left to link to a contact');
 			return $report;
 		}
 
-		$linkedContacts = [];
-		foreach ($this->clusterMapper->findLinkedByUserId($userId) as $cluster) {
-			$linkedContacts[self::contactKey((string)$cluster->getContactAddressBook(), (string)$cluster->getContactUid())] = true;
-		}
-
-		/** @var array<string, ContactCard> $contacts */
-		$contacts = [];
-		/** @var array<string, list<float>> $vectors */
-		$vectors = [];
-		/** @var array<string, array{contact: ContactCard, photo: array{mimeType: string, data: string}, hash: string, cached: ContactFace|null}> $toAnalyze */
+		$threshold = $this->analyzer->getMatchThreshold();
+		/** @var array<string, true> $withPhoto Contacts that have a photo */
+		$withPhoto = [];
+		/** @var array<string, array{addressBook: string, uid: string, clusterIds: list<int>}> $matches */
+		$matches = [];
+		/** @var array<string, array{addressBook: string, uid: string, data: string, hash: string}> $toAnalyze */
 		$toAnalyze = [];
+		// Only what is needed later is kept of each contact, so the contacts
+		// of large address books do not pile up in memory
 		foreach ($this->contactsService->getAddressBooks($userId) as $book) {
-			foreach ($this->contactsService->getContacts($userId, $book['uri']) as $contact) {
-				$key = self::contactKey($contact->getAddressBookUri(), $contact->getUid());
-				if (isset($linkedContacts[$key]) || isset($contacts[$key])) {
+			foreach ($this->contactsService->iterateContacts($userId, $book['uri']) as $contact) {
+				try {
+					$photo = $contact->getPhoto();
+				} catch (\Throwable $e) {
+					// Unparsable card data
 					continue;
 				}
-				$photo = $contact->getPhoto();
 				if ($photo === null) {
 					continue;
 				}
-				$contacts[$key] = $contact;
+				$key = self::contactKey($contact->getAddressBookUri(), $contact->getUid());
+				if (isset($withPhoto[$key])) {
+					continue;
+				}
+				$withPhoto[$key] = true;
+				if (count($centroids) === 0 || isset($linkedContacts[$key])) {
+					continue;
+				}
+
 				$hash = sha1($photo['data']);
-				$cached = $this->findCachedFace($userId, $contact);
+				$cached = $cachedFaces[$key] ?? null;
 				if ($cached !== null && $cached->getPhotoHash() === $hash) {
 					$vector = $cached->getVector();
 					if ($vector === null) {
 						continue;
 					}
 					if (count($vector) === $dimensions) {
-						$vectors[$key] = $vector;
+						$clusterIds = self::matchClusters($vector, $centroids, $threshold);
+						if (count($clusterIds) > 0) {
+							$matches[$key] = ['addressBook' => $contact->getAddressBookUri(), 'uid' => $contact->getUid(), 'clusterIds' => $clusterIds];
+						}
 						continue;
 					}
 				}
 				if (count($toAnalyze) < self::MAX_PHOTOS_PER_RUN) {
-					$toAnalyze[$key] = ['contact' => $contact, 'photo' => $photo, 'hash' => $hash, 'cached' => $cached];
+					$toAnalyze[$key] = ['addressBook' => $contact->getAddressBookUri(), 'uid' => $contact->getUid(), 'data' => $photo['data'], 'hash' => $hash];
+				}
+			}
+		}
+
+		// Faces of contacts that were deleted, lost their photo or are no longer shared with the user
+		foreach ($cachedFaces as $key => $face) {
+			if (!isset($withPhoto[$key])) {
+				try {
+					$this->contactFaceMapper->delete($face);
+				} catch (\OCP\DB\Exception $e) {
+					$this->logger->warning('Could not delete the cached face of contact ' . $face->getContactUid(), ['exception' => $e]);
 				}
 			}
 		}
 
 		if (count($toAnalyze) > 0) {
-			$analyzed = $this->analyzer->analyze(array_map(static fn (array $entry): string => $entry['photo']['data'], $toAnalyze));
+			$analyzed = $this->analyzer->analyze(array_map(static fn (array $entry): string => $entry['data'], $toAnalyze));
 			$report['analyzed'] = count($analyzed);
 			foreach ($analyzed as $key => $result) {
 				$entry = $toAnalyze[$key];
-				$this->storeCachedFace($userId, $entry['contact'], $entry['hash'], $result['vector'], $result['faceCount'], $entry['cached']);
+				$this->storeCachedFace($userId, $entry['addressBook'], $entry['uid'], $entry['hash'], $result['vector'], $result['faceCount'], $cachedFaces[$key] ?? null);
 				if ($result['vector'] !== null && count($result['vector']) === $dimensions) {
-					$vectors[$key] = $result['vector'];
+					$clusterIds = self::matchClusters($result['vector'], $centroids, $threshold);
+					if (count($clusterIds) > 0) {
+						$matches[$key] = ['addressBook' => $entry['addressBook'], 'uid' => $entry['uid'], 'clusterIds' => $clusterIds];
+					}
 				}
+			}
+			unset($toAnalyze, $analyzed);
+		}
+
+		/** @var array<int, int> $contactCountByCluster */
+		$contactCountByCluster = [];
+		foreach ($matches as $match) {
+			foreach ($match['clusterIds'] as $clusterId) {
+				$contactCountByCluster[$clusterId] = ($contactCountByCluster[$clusterId] ?? 0) + 1;
 			}
 		}
 
-		$threshold = $this->analyzer->getMatchThreshold();
-		/** @var array<string, list<int>> $clustersByContact */
-		$clustersByContact = [];
-		/** @var array<int, list<string>> $contactsByCluster */
-		$contactsByCluster = [];
-		foreach ($vectors as $key => $vector) {
-			foreach ($centroids as $clusterId => $centroid) {
-				if (self::distance($vector, $centroid) <= $threshold) {
-					$clustersByContact[$key][] = $clusterId;
-					$contactsByCluster[$clusterId][] = $key;
-				}
-			}
-		}
-
-		foreach ($clustersByContact as $key => $clusterIds) {
-			if (count($clusterIds) !== 1 || count($contactsByCluster[$clusterIds[0]]) !== 1) {
+		foreach ($matches as $match) {
+			$clusterIds = $match['clusterIds'];
+			if (count($clusterIds) !== 1 || $contactCountByCluster[$clusterIds[0]] !== 1) {
 				$report['ambiguous']++;
-				$this->logger->debug('Contact ' . $contacts[$key]->getDisplayName() . ' of user ' . $userId . ' matches several face clusters or shares a cluster with another contact, leaving the decision to the user');
+				$this->logger->debug('Contact ' . $match['uid'] . ' of user ' . $userId . ' matches several face clusters or shares a cluster with another contact, leaving the decision to the user');
 				continue;
 			}
-			$this->linkCluster($candidates[$clusterIds[0]], $contacts[$key], FaceCluster::LINK_SOURCE_AUTO);
+			$contact = $this->contactsService->findContact($userId, $match['addressBook'], $match['uid']);
+			if ($contact === null) {
+				continue;
+			}
+			$this->linkCluster($candidates[$clusterIds[0]], $contact, FaceCluster::LINK_SOURCE_AUTO);
 			$report['linked']++;
 		}
 
-		$this->logger->info('Linked ' . $report['linked'] . ' face clusters of user ' . $userId . ' to contacts (' . $report['analyzed'] . ' contact photos analyzed, ' . $report['ambiguous'] . ' ambiguous)');
+		$this->logger->info('Linked ' . $report['linked'] . ' face clusters of user ' . $userId . ' to contacts (' . $report['analyzed'] . ' contact photos analyzed, ' . $report['ambiguous'] . ' ambiguous, ' . $report['unlinked'] . ' links to removed contacts dropped)');
 		return $report;
+	}
+
+	/**
+	 * Remove the automatic links of a user's clusters to contacts the user can no
+	 * longer see, so the clusters can be linked again. Links the user made are
+	 * kept, as the contact may come back, e.g. when an address book is shared again.
+	 *
+	 * @param int $removed Set to the number of links removed
+	 * @return array<string, true> The contacts that are linked to a cluster
+	 * @throws \OCP\DB\Exception
+	 */
+	public function removeStaleLinks(string $userId, int &$removed = 0): array {
+		$removed = 0;
+		$linkedContacts = [];
+		foreach ($this->clusterMapper->findLinkedByUserId($userId) as $cluster) {
+			$addressBook = (string)$cluster->getContactAddressBook();
+			$uid = (string)$cluster->getContactUid();
+			$key = self::contactKey($addressBook, $uid);
+			if (isset($linkedContacts[$key])) {
+				continue;
+			}
+			if ($cluster->getContactLinkSource() !== FaceCluster::LINK_SOURCE_AUTO
+				|| $this->contactsService->findContact($userId, $addressBook, $uid) !== null) {
+				$linkedContacts[$key] = true;
+				continue;
+			}
+			$cluster->setContactUid(null);
+			$cluster->setContactAddressBook(null);
+			$cluster->setContactLinkSource(null);
+			$this->clusterMapper->update($cluster);
+			$removed++;
+		}
+		return $linkedContacts;
 	}
 
 	/**
@@ -198,8 +265,8 @@ final class ContactLinkService {
 		$cluster->setContactAddressBook($contact->getAddressBookUri());
 		$cluster->setContactLinkSource($source);
 		if ($cluster->getTitle() === '') {
-			$title = $contact->getDisplayName();
-			if ($title !== '' && preg_match('/^[0-9]+$/', $title) !== 1 && !$this->titleExists($cluster->getUserId(), $title)) {
+			$title = self::titleFromName($contact->getName());
+			if ($title !== null && !$this->titleExists($cluster->getUserId(), $title)) {
 				$cluster->setTitle($title);
 			}
 		}
@@ -304,22 +371,14 @@ final class ContactLinkService {
 		$this->contactsService->setPhoto($contact, $face['mimeType'], $face['data']);
 	}
 
-	private function findCachedFace(string $userId, ContactCard $contact): ?ContactFace {
-		try {
-			return $this->contactFaceMapper->findByContact($userId, $contact->getAddressBookUri(), $contact->getUid());
-		} catch (DoesNotExistException|MultipleObjectsReturnedException|\OCP\DB\Exception $e) {
-			return null;
-		}
-	}
-
 	/**
 	 * @param list<float>|null $vector
 	 */
-	private function storeCachedFace(string $userId, ContactCard $contact, string $hash, ?array $vector, int $faceCount, ?ContactFace $existing): void {
+	private function storeCachedFace(string $userId, string $addressBook, string $uid, string $hash, ?array $vector, int $faceCount, ?ContactFace $existing): void {
 		$face = $existing ?? new ContactFace();
 		$face->setUserId($userId);
-		$face->setAddressBook($contact->getAddressBookUri());
-		$face->setContactUid($contact->getUid());
+		$face->setAddressBook($addressBook);
+		$face->setContactUid($uid);
 		$face->setPhotoHash($hash);
 		$face->setVector($vector);
 		$face->setFaceCount($faceCount);
@@ -330,7 +389,7 @@ final class ContactLinkService {
 				$this->contactFaceMapper->update($face);
 			}
 		} catch (\OCP\DB\Exception $e) {
-			$this->logger->warning('Could not cache the face of contact ' . $contact->getUid(), ['exception' => $e]);
+			$this->logger->warning('Could not cache the face of contact ' . $uid, ['exception' => $e]);
 		}
 	}
 
@@ -343,6 +402,40 @@ final class ContactLinkService {
 		} catch (MultipleObjectsReturnedException|\OCP\DB\Exception $e) {
 			return true;
 		}
+	}
+
+	/**
+	 * Turn the name of a contact into a name for a person in Photos.
+	 *
+	 * The name of a person is a path segment in the WebDAV tree of Photos, so it
+	 * cannot hold a slash or control characters, and a name made of digits only
+	 * would be mistaken for a cluster ID.
+	 *
+	 * @return string|null The name, or null when the contact name cannot be used
+	 */
+	public static function titleFromName(string $name): ?string {
+		$title = str_replace('/', '-', $name);
+		$title = (string)preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $title);
+		$title = trim((string)preg_replace('/\s+/u', ' ', $title));
+		if ($title === '' || $title === '.' || $title === '..' || preg_match('/^[0-9]+$/', $title) === 1) {
+			return null;
+		}
+		return $title;
+	}
+
+	/**
+	 * @param list<float> $vector
+	 * @param array<int, list<float>> $centroids
+	 * @return list<int> The clusters whose centre is close enough to the vector
+	 */
+	private static function matchClusters(array $vector, array $centroids, float $threshold): array {
+		$clusterIds = [];
+		foreach ($centroids as $clusterId => $centroid) {
+			if (self::distance($vector, $centroid) <= $threshold) {
+				$clusterIds[] = $clusterId;
+			}
+		}
+		return $clusterIds;
 	}
 
 	private static function contactKey(string $addressBook, string $uid): string {
