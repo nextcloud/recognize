@@ -35,7 +35,6 @@ use Psr\Log\LoggerInterface;
  * Links between the face clusters of the current user and their contacts.
  */
 final class ContactLinkController extends OCSController {
-	public const MAX_SEARCH_RESULTS = 200;
 	public const MAX_DETECTIONS = 500;
 	public const MIN_PREVIEW_SIZE = 32;
 	public const MAX_PREVIEW_SIZE = 1024;
@@ -54,48 +53,31 @@ final class ContactLinkController extends OCSController {
 	}
 
 	/**
-	 * Search the contacts of the current user.
-	 *
-	 * @param string $search Part of the name or email address, empty for all contacts
-	 * @param int $limit Maximum number of contacts
-	 * @return DataResponse<Http::STATUS_OK, list<array{uid: string, addressBook: string, addressBookName: string, displayName: string, hasPhoto: bool, readOnly: bool, url: string|null, photoUrl: string|null}>, array{}>
-	 */
-	#[NoAdminRequired]
-	public function searchContacts(string $search = '', int $limit = 50): DataResponse {
-		$userId = $this->requireUser();
-		$limit = max(1, min($limit, self::MAX_SEARCH_RESULTS));
-		$contacts = $this->contactsService->searchContacts($userId, trim($search), $limit);
-		return new DataResponse(array_map(fn (ContactCard $contact): array => $this->contactsService->serializeContact($userId, $contact), $contacts));
-	}
-
-	/**
-	 * Get a contact of the current user along with the face clusters linked to it.
-	 *
-	 * @param string $addressBook The URI of the address book
-	 * @param string $uid The UID of the contact
-	 * @return DataResponse<Http::STATUS_OK, array{contact: array, faces: list<array>}, array{}>
-	 * @throws OCSNotFoundException The contact does not exist
-	 */
-	#[NoAdminRequired]
-	public function getContact(string $addressBook, string $uid): DataResponse {
-		$userId = $this->requireUser();
-		$contact = $this->requireContact($userId, $addressBook, $uid);
-		$clusters = $this->clusterMapper->findByContact($userId, $contact->getAddressBookUri(), $contact->getUid());
-		return new DataResponse([
-			'contact' => $this->contactsService->serializeContact($userId, $contact),
-			'faces' => array_map(fn (FaceCluster $cluster): array => $this->serializeCluster($cluster), $clusters),
-		]);
-	}
-
-	/**
 	 * List the face clusters of the current user with the contact they are linked to.
 	 *
+	 * @param string|null $addressBook Only list the clusters linked to the contact with this address book URI and UID
+	 * @param string|null $uid Only list the clusters linked to the contact with this address book URI and UID
 	 * @return DataResponse<Http::STATUS_OK, list<array>, array{}>
+	 * @throws OCSBadRequestException Only one of the address book and the UID was given
 	 */
 	#[NoAdminRequired]
-	public function listFaces(): DataResponse {
+	public function listFaces(?string $addressBook = null, ?string $uid = null): DataResponse {
 		$userId = $this->requireUser();
-		$clusters = $this->clusterMapper->findByUserId($userId);
+		if (($addressBook === null) !== ($uid === null)) {
+			throw new OCSBadRequestException('Both the address book and the UID of the contact are required');
+		}
+		try {
+			if ($addressBook !== null && $uid !== null) {
+				// The Contacts app may send the address book URI percent-encoded
+				$book = $this->contactsService->findAddressBook($userId, $addressBook);
+				$clusters = $book !== null ? $this->clusterMapper->findByContact($userId, $book['uri'], $uid) : [];
+			} else {
+				$clusters = $this->clusterMapper->findByUserId($userId);
+			}
+		} catch (\OCP\DB\Exception $e) {
+			$this->logger->error('Could not list the face clusters of user ' . $userId, ['exception' => $e]);
+			throw new OCSException('Could not list the people', Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
 		try {
 			$contacts = $this->contactLinkService->getLinkedContacts($clusters);
 		} catch (\OCP\DB\Exception $e) {
@@ -196,54 +178,6 @@ final class ContactLinkController extends OCSController {
 		// The photo can be rotated or replaced while the detection keeps its id, so the image must not be cached as immutable
 		$response->cacheFor(60 * 60, false, false);
 		return $response;
-	}
-
-	/**
-	 * Use the face of a detection as the photo of a contact.
-	 *
-	 * Without a contact, the photo goes to the contact the cluster of the detection is linked to.
-	 *
-	 * @param int $detectionId The id of the face detection
-	 * @param string|null $addressBook The URI of the address book of the contact
-	 * @param string|null $uid The UID of the contact
-	 * @return DataResponse<Http::STATUS_OK, array, array{}>
-	 * @throws OCSNotFoundException The detection, its photo or the contact does not exist
-	 * @throws OCSBadRequestException No contact was given and the cluster is not linked to one
-	 * @throws OCSForbiddenException The address book of the contact is read-only
-	 */
-	#[NoAdminRequired]
-	public function setContactPhoto(int $detectionId, ?string $addressBook = null, ?string $uid = null): DataResponse {
-		$userId = $this->requireUser();
-		$detection = $this->requireDetection($userId, $detectionId);
-
-		if (($addressBook === null) !== ($uid === null)) {
-			throw new OCSBadRequestException('Both the address book and the UID of the contact are required');
-		}
-		if ($addressBook !== null && $uid !== null) {
-			$contact = $this->requireContact($userId, $addressBook, $uid);
-		} else {
-			$clusterId = $detection->getClusterId();
-			$cluster = $clusterId !== null && $clusterId > 0 ? $this->requireCluster($userId, $clusterId) : null;
-			$contact = $cluster !== null ? $this->contactLinkService->getLinkedContact($cluster) : null;
-			if ($contact === null) {
-				throw new OCSBadRequestException('This person is not linked to a contact');
-			}
-		}
-		if ($contact->isAddressBookReadOnly()) {
-			throw new OCSForbiddenException('The address book of this contact is read-only');
-		}
-
-		try {
-			$this->contactLinkService->setContactPhotoFromDetection($userId, $detection, $contact);
-		} catch (NotFoundException $e) {
-			throw new OCSNotFoundException('Photo not found');
-		} catch (Exception $e) {
-			$this->logger->warning('Could not set the photo of a contact from face ' . $detectionId, ['exception' => $e]);
-			throw new OCSException('Could not set the contact photo', Http::STATUS_INTERNAL_SERVER_ERROR);
-		}
-
-		$updated = $this->contactsService->findContact($userId, $contact->getAddressBookUri(), $contact->getUid()) ?? $contact;
-		return new DataResponse($this->contactsService->serializeContact($userId, $updated));
 	}
 
 	/**

@@ -9,15 +9,14 @@ namespace OCA\Recognize\Service;
 
 use OCA\DAV\CardDAV\CardDavBackend;
 use OCA\Recognize\Contacts\ContactCard;
-use OCA\Recognize\Exception\Exception;
 use OCP\App\IAppManager;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use OCP\IURLGenerator;
-use Sabre\VObject\Component\VCard;
 
 /**
- * Reads and writes the contacts of a user through the CardDAV backend.
+ * Reads the contacts of a user through the CardDAV backend. Recognize never
+ * writes contacts: clients do that through CardDAV.
  *
  * Only the address books the user has access to are ever touched, so
  * resolving a contact by (address book URI, UID) doubles as the access check.
@@ -190,70 +189,6 @@ final class ContactsService {
 
 	public static function contactKey(string $addressBookUri, string $uid): string {
 		return $addressBookUri . "\0" . $uid;
-	}
-
-	/**
-	 * Contacts of the user whose name or email matches the pattern, across all
-	 * their address books. An empty pattern lists the first contacts of each book.
-	 *
-	 * @return list<ContactCard>
-	 */
-	public function searchContacts(string $userId, string $pattern, int $limit): array {
-		$books = [];
-		foreach ($this->getAddressBooks($userId) as $book) {
-			$books[$book['id']] = $book;
-		}
-		if (count($books) === 0) {
-			return [];
-		}
-
-		$rows = $this->cardDavBackend->searchPrincipalUri(
-			'principals/users/' . $userId,
-			$pattern,
-			['FN', 'N', 'EMAIL', 'NICKNAME'],
-			['limit' => $limit, 'escape_like_param' => true],
-		);
-
-		$cards = [];
-		/** @var array<string, mixed> $row */
-		foreach ($rows as $row) {
-			$book = $books[(int)$row['addressbookid']] ?? null;
-			if ($book === null) {
-				continue;
-			}
-			$card = $this->rowToCard($book, $row);
-			if ($card !== null) {
-				$cards[] = $card;
-			}
-		}
-		usort($cards, static fn (ContactCard $a, ContactCard $b): int => strcasecmp($a->getDisplayName(), $b->getDisplayName()));
-		return $cards;
-	}
-
-	/**
-	 * Replace the photo of a contact.
-	 *
-	 * @param string $mimeType image/jpeg or image/png
-	 * @param string $data The raw image bytes
-	 * @throws Exception When the address book cannot be written to
-	 */
-	public function setPhoto(ContactCard $contact, string $mimeType, string $data): void {
-		if ($contact->isAddressBookReadOnly()) {
-			throw new Exception('The address book of this contact is read-only');
-		}
-
-		$vCard = $contact->getVCard();
-		$vCard->remove('PHOTO');
-		if ($vCard->getDocumentType() === VCard::VCARD40) {
-			// https://tools.ietf.org/html/rfc6350#section-6.2.4
-			$vCard->add('PHOTO', 'data:' . $mimeType . ';base64,' . base64_encode($data), ['VALUE' => 'URI']);
-		} else {
-			// vCard 3.0 (https://tools.ietf.org/html/rfc2426#section-3.1.4) calls the encoding b, vCard 2.1 calls it BASE64
-			$encoding = $vCard->getDocumentType() === VCard::VCARD21 ? 'BASE64' : 'b';
-			$vCard->add('PHOTO', $data, ['ENCODING' => $encoding, 'TYPE' => strtoupper(substr($mimeType, strlen('image/')))]);
-		}
-
-		$this->cardDavBackend->updateCard($contact->getAddressBookId(), $contact->getUri(), $vCard->serialize());
 	}
 
 	/**
