@@ -43,16 +43,4 @@ class CardDavBackend implements BackendInterface, SyncSupport {
 
 	public function getCardByUid(int $addressBookId, string $uid): ?array {
 	}
-
-	/**
-	 * @param mixed $addressBookId
-	 * @param string $cardUri
-	 * @param string $cardData
-	 * @return string
-	 */
-	public function updateCard($addressBookId, $cardUri, $cardData) {
-	}
-
-	public function searchPrincipalUri(string $principalUri, string $pattern, array $searchProperties, array $options = []): array {
-	}
 }

@@ -37,8 +37,6 @@ final class ContactLinkService {
 	public const MAX_PHOTOS_PER_RUN = 200;
 	/** Extra room around a face, as a share of the face size, when cropping it out of a photo. */
 	public const CROP_MARGIN = 0.5;
-	/** Size of the square photo written to a contact. */
-	public const CONTACT_PHOTO_SIZE = 512;
 	/** Previews are requested in this size when cropping a face, larger for large crops. */
 	private const PREVIEW_SIZE_SMALL = 1024;
 	private const PREVIEW_SIZE_LARGE = 2048;
@@ -400,17 +398,6 @@ final class ContactLinkService {
 			throw new Exception('Could not encode the face of photo ' . $file->getId());
 		}
 		return ['mimeType' => 'image/jpeg', 'data' => $data];
-	}
-
-	/**
-	 * Use the face of a detection as the photo of a contact.
-	 *
-	 * @throws NotFoundException When the photo is not available to the user
-	 * @throws Exception When the photo cannot be processed or the contact cannot be written
-	 */
-	public function setContactPhotoFromDetection(string $userId, FaceDetection $detection, ContactCard $contact): void {
-		$face = $this->cropFace($userId, $detection, self::CONTACT_PHOTO_SIZE);
-		$this->contactsService->setPhoto($contact, $face['mimeType'], $face['data']);
 	}
 
 	/**
