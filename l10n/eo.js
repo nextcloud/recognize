@@ -22,6 +22,7 @@ OC.L10N.register(
     "Camera" : "Fotilo",
     "Theater" : "Teatro",
     "Info" : "Info",
+    "Document" : "Dokumento",
     "Bucket" : "Ujo (angle „bucket“)",
     "Festival" : "Festo",
     "Gallery" : "Bildaro"
