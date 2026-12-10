@@ -210,7 +210,12 @@ final class ContactLinkService {
 			if ($contact === null) {
 				continue;
 			}
-			$this->linkCluster($candidates[$clusterIds[0]], $contact, FaceCluster::LINK_SOURCE_AUTO);
+			try {
+				$this->linkCluster($candidates[$clusterIds[0]], $contact, FaceCluster::LINK_SOURCE_AUTO);
+			} catch (\OCP\DB\Exception $e) {
+				$this->logger->warning('Could not link face cluster ' . $clusterIds[0] . ' of user ' . $userId . ' to contact ' . $match['uid'], ['exception' => $e]);
+				continue;
+			}
 			$report['linked']++;
 		}
 
@@ -230,15 +235,20 @@ final class ContactLinkService {
 	public function removeStaleLinks(string $userId, int &$removed = 0): array {
 		$removed = 0;
 		$linkedContacts = [];
+		/** @var array<string, bool> $contactExists */
+		$contactExists = [];
 		foreach ($this->clusterMapper->findLinkedByUserId($userId) as $cluster) {
 			$addressBook = (string)$cluster->getContactAddressBook();
 			$uid = (string)$cluster->getContactUid();
 			$key = self::contactKey($addressBook, $uid);
-			if (isset($linkedContacts[$key])) {
+			if ($cluster->getContactLinkSource() !== FaceCluster::LINK_SOURCE_AUTO) {
+				$linkedContacts[$key] = true;
 				continue;
 			}
-			if ($cluster->getContactLinkSource() !== FaceCluster::LINK_SOURCE_AUTO
-				|| $this->contactsService->findContact($userId, $addressBook, $uid) !== null) {
+			if (!isset($contactExists[$key])) {
+				$contactExists[$key] = $this->contactsService->findContact($userId, $addressBook, $uid) !== null;
+			}
+			if ($contactExists[$key]) {
 				$linkedContacts[$key] = true;
 				continue;
 			}
@@ -287,6 +297,38 @@ final class ContactLinkService {
 		/** @var FaceCluster $cluster */
 		$cluster = $this->clusterMapper->update($cluster);
 		return $cluster;
+	}
+
+	/**
+	 * The linked contacts of many clusters, looked up in bulk.
+	 *
+	 * @param list<FaceCluster> $clusters
+	 * @return array<int, ContactCard> The contacts by cluster id; clusters that are not linked or whose contact is gone are left out
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getLinkedContacts(array $clusters): array {
+		/** @var array<string, list<FaceCluster>> $byUser */
+		$byUser = [];
+		foreach ($clusters as $cluster) {
+			if ($cluster->isLinked()) {
+				$byUser[$cluster->getUserId()][] = $cluster;
+			}
+		}
+		$contactsByCluster = [];
+		foreach ($byUser as $userId => $userClusters) {
+			$refs = array_map(static fn (FaceCluster $cluster): array => [
+				'addressBook' => (string)$cluster->getContactAddressBook(),
+				'uid' => (string)$cluster->getContactUid(),
+			], $userClusters);
+			$contacts = $this->contactsService->findContacts((string)$userId, $refs);
+			foreach ($userClusters as $cluster) {
+				$key = ContactsService::contactKey((string)$cluster->getContactAddressBook(), (string)$cluster->getContactUid());
+				if (isset($contacts[$key])) {
+					$contactsByCluster[$cluster->getId()] = $contacts[$key];
+				}
+			}
+		}
+		return $contactsByCluster;
 	}
 
 	/**

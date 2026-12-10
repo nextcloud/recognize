@@ -96,7 +96,13 @@ final class ContactLinkController extends OCSController {
 	public function listFaces(): DataResponse {
 		$userId = $this->requireUser();
 		$clusters = $this->clusterMapper->findByUserId($userId);
-		return new DataResponse(array_map(fn (FaceCluster $cluster): array => $this->serializeCluster($cluster), $clusters));
+		try {
+			$contacts = $this->contactLinkService->getLinkedContacts($clusters);
+		} catch (\OCP\DB\Exception $e) {
+			$this->logger->error('Could not look up the contacts linked to the face clusters of user ' . $userId, ['exception' => $e]);
+			throw new OCSException('Could not list the people', Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+		return new DataResponse(array_map(fn (FaceCluster $cluster): array => $this->serializeCluster($cluster, $contacts[$cluster->getId()] ?? null, true), $clusters));
 	}
 
 	/**
@@ -112,9 +118,12 @@ final class ContactLinkController extends OCSController {
 		$userId = $this->requireUser();
 		$cluster = $this->requireCluster($userId, $clusterId);
 		$limit = max(1, min($limit, self::MAX_DETECTIONS));
-		$detections = $this->detectionMapper->findByClusterId($cluster->getId());
-		usort($detections, static fn (FaceDetection $a, FaceDetection $b): int => ($b->getWidth() * $b->getHeight()) <=> ($a->getWidth() * $a->getHeight()));
-		$detections = array_slice($detections, 0, $limit);
+		try {
+			$detections = $this->detectionMapper->findLargestByClusterId($cluster->getId(), $limit);
+		} catch (\OCP\DB\Exception $e) {
+			$this->logger->error('Could not list the faces of cluster ' . $clusterId, ['exception' => $e]);
+			throw new OCSException('Could not list the faces', Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
 		return new DataResponse(array_map(static fn (FaceDetection $detection): array => self::serializeDetection($detection), $detections));
 	}
 
@@ -184,7 +193,8 @@ final class ContactLinkController extends OCSController {
 			throw new OCSException('Could not crop the face', Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 		$response = new DataDisplayResponse($face['data'], Http::STATUS_OK, ['Content-Type' => $face['mimeType']]);
-		$response->cacheFor(60 * 60 * 24, false, true);
+		// The photo can be rotated or replaced while the detection keeps its id, so the image must not be cached as immutable
+		$response->cacheFor(60 * 60, false, false);
 		return $response;
 	}
 
@@ -290,8 +300,14 @@ final class ContactLinkController extends OCSController {
 	/**
 	 * @return array{id: int, title: string, name: string, linkSource: string|null, contact: array|null, preview: array{fileId: int, detection: array}|null}
 	 */
-	private function serializeCluster(FaceCluster $cluster): array {
-		$contact = $this->contactLinkService->getLinkedContact($cluster);
+	/**
+	 * @param ContactCard|null $contact The linked contact, when it was already looked up
+	 * @param bool $contactLoaded Whether $contact holds the result of the lookup, so a null contact is not looked up again
+	 */
+	private function serializeCluster(FaceCluster $cluster, ?ContactCard $contact = null, bool $contactLoaded = false): array {
+		if (!$contactLoaded) {
+			$contact = $this->contactLinkService->getLinkedContact($cluster);
+		}
 		try {
 			$previewDetection = $this->detectionMapper->findDetectionForPreviewImageByClusterId($cluster->getId());
 			$preview = ['fileId' => $previewDetection->getFileId(), 'detection' => self::serializeDetection($previewDetection)];

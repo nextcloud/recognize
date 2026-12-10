@@ -10,6 +10,7 @@ namespace OCA\Recognize\Dav\Faces;
 use \OCA\DAV\Connector\Sabre\FilesPlugin;
 use \OCA\DAV\Connector\Sabre\TagsPlugin;
 use OCA\DAV\Connector\Sabre\File;
+use OCA\Recognize\Contacts\ContactCard;
 use OCA\Recognize\Db\FaceClusterMapper;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCA\Recognize\Db\FaceDetectionWithTitle;
@@ -56,6 +57,8 @@ final class PropFindPlugin extends ServerPlugin {
 	private array $cachedFavorites = [];
 	/** @var array<string, true> */
 	private array $preloadedCollections = [];
+	/** @var array<int, ContactCard|null> The linked contacts of clusters, by cluster id */
+	private array $cachedContacts = [];
 
 	public function __construct(
 		private FaceDetectionMapper $faceDetectionMapper,
@@ -87,6 +90,10 @@ final class PropFindPlugin extends ServerPlugin {
 	 * so that propFind doesn't have to query the DB once per child node
 	 */
 	public function preloadCollection(PropFind $propFind, ICollection $collection): void {
+		if ($collection instanceof FacesHome) {
+			$this->preloadContacts($propFind, $collection);
+			return;
+		}
 		if (!($collection instanceof UnassignedFacesHome || $collection instanceof FaceRoot)) {
 			return;
 		}
@@ -131,6 +138,34 @@ final class PropFindPlugin extends ServerPlugin {
 			foreach ($fileIds as $fileId) {
 				$this->cachedFavorites[$fileId] = in_array(ITags::TAG_FAVORITE, $tags[$fileId] ?? [], true);
 			}
+		}
+	}
+
+	/**
+	 * Looks up the contacts linked to all people of a user in bulk,
+	 * so that propFind doesn't have to read one vCard per person
+	 */
+	private function preloadContacts(PropFind $propFind, FacesHome $collection): void {
+		$path = $propFind->getPath();
+		if (isset($this->preloadedCollections[$path]) || $propFind->getStatus(self::FACE_CONTACT_PROPERTYNAME) === null) {
+			return;
+		}
+		$this->preloadedCollections[$path] = true;
+
+		$clusters = [];
+		foreach ($collection->getChildren() as $child) {
+			$clusters[] = $child->getCluster();
+		}
+		/** @var ContactLinkService $contactLinkService */
+		$contactLinkService = $this->container->get(ContactLinkService::class);
+		try {
+			$contacts = $contactLinkService->getLinkedContacts($clusters);
+		} catch (Exception $e) {
+			$this->logger->warning('Could not look up the contacts linked to faces', ['exception' => $e]);
+			return;
+		}
+		foreach ($clusters as $cluster) {
+			$this->cachedContacts[$cluster->getId()] = $contacts[$cluster->getId()] ?? null;
 		}
 	}
 
@@ -187,9 +222,13 @@ final class PropFindPlugin extends ServerPlugin {
 			$propFind->handle(self::FACE_CLUSTER_ID_PROPERTYNAME, fn () => $node->getCluster()->getId());
 			$propFind->handle(self::FACE_CONTACT_PROPERTYNAME, function () use ($node): string {
 				$cluster = $node->getCluster();
-				/** @var ContactLinkService $contactLinkService */
-				$contactLinkService = $this->container->get(ContactLinkService::class);
-				$contact = $contactLinkService->getLinkedContact($cluster);
+				if (array_key_exists($cluster->getId(), $this->cachedContacts)) {
+					$contact = $this->cachedContacts[$cluster->getId()];
+				} else {
+					/** @var ContactLinkService $contactLinkService */
+					$contactLinkService = $this->container->get(ContactLinkService::class);
+					$contact = $contactLinkService->getLinkedContact($cluster);
+				}
 				/** @var ContactsService $contactsService */
 				$contactsService = $this->container->get(ContactsService::class);
 				return json_encode([

@@ -121,6 +121,23 @@ final class FaceDetectionMapper extends QBMapper {
 	}
 
 	/**
+	 * The largest faces of a cluster, by area.
+	 *
+	 * @throws \OCP\DB\Exception
+	 * @return list<\OCA\Recognize\Db\FaceDetection>
+	 */
+	public function findLargestByClusterId(int $clusterId, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(FaceDetection::$columns)
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('cluster_id', $qb->createPositionalParameter($clusterId)))
+			->orderBy($qb->createFunction('width * height'), 'DESC')
+			->addOrderBy('id', 'ASC')
+			->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
+
+	/**
 	 * @throws \OCP\DB\Exception
 	 * @return list<\OCA\Recognize\Db\FaceDetection>
 	 */
