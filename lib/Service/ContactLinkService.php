@@ -47,6 +47,7 @@ final class ContactLinkService {
 		private ContactFaceMapper $contactFaceMapper,
 		private ContactsService $contactsService,
 		private ContactPhotoAnalyzer $analyzer,
+		private ContactPhotoTaskService $photoTaskService,
 		private SettingsService $settingsService,
 		private IRootFolder $rootFolder,
 		private IPreview $previewManager,
@@ -72,17 +73,25 @@ final class ContactLinkService {
 	 * those clusters can be linked again, and the cached faces of contacts that are
 	 * gone or have no photo anymore are deleted.
 	 *
-	 * @return array{linked: int, analyzed: int, ambiguous: int, unlinked: int}
+	 * With the TaskProcessing backend, photos that were not analyzed yet are handed
+	 * over to it and only matched by the run that follows once their analysis is
+	 * done, see {@see ContactPhotoTaskService}. While an analysis is in flight, no
+	 * further photos are handed over.
+	 *
+	 * @return array{linked: int, analyzed: int, scheduled: int, ambiguous: int, unlinked: int}
 	 * @throws \OCP\DB\Exception
 	 * @throws Exception When the contact photos cannot be analyzed
 	 */
 	public function linkContactsForUser(string $userId): array {
-		$report = ['linked' => 0, 'analyzed' => 0, 'ambiguous' => 0, 'unlinked' => 0];
+		$report = ['linked' => 0, 'analyzed' => 0, 'scheduled' => 0, 'ambiguous' => 0, 'unlinked' => 0];
 
 		if (!$this->analyzer->isAvailable()) {
 			$this->logger->debug('Not linking contacts of user ' . $userId . ': ' . $this->analyzer->getUnavailableReason());
 			return $report;
 		}
+		$async = $this->analyzer->isAsync();
+		// Pending faces whose task is gone, e.g. as it failed, are analyzed again
+		$analysisPending = $async && $this->photoTaskService->hasPendingTask($userId);
 
 		$linkedContacts = $this->removeStaleLinks($userId, $report['unlinked']);
 
@@ -143,7 +152,10 @@ final class ContactLinkService {
 
 				$hash = sha1($photo['data']);
 				$cached = $cachedFaces[$key] ?? null;
-				if ($cached !== null && $cached->getPhotoHash() === $hash) {
+				if ($cached !== null && $cached->getPhotoHash() === $hash && $cached->isPending() && $analysisPending) {
+					continue;
+				}
+				if ($cached !== null && $cached->getPhotoHash() === $hash && !$cached->isPending()) {
 					$vector = $cached->getVector();
 					if ($vector === null) {
 						continue;
@@ -156,7 +168,7 @@ final class ContactLinkService {
 						continue;
 					}
 				}
-				if (count($toAnalyze) < self::MAX_PHOTOS_PER_RUN) {
+				if (!$analysisPending && count($toAnalyze) < self::MAX_PHOTOS_PER_RUN) {
 					$toAnalyze[$key] = ['addressBook' => $contact->getAddressBookUri(), 'uid' => $contact->getUid(), 'data' => $photo['data'], 'hash' => $hash];
 				}
 			}
@@ -173,7 +185,18 @@ final class ContactLinkService {
 			}
 		}
 
-		if (count($toAnalyze) > 0) {
+		if ($async && count($toAnalyze) > 0) {
+			$photos = [];
+			foreach ($toAnalyze as $key => $entry) {
+				$face = $this->storeCachedFace($userId, $entry['addressBook'], $entry['uid'], $entry['hash'], null, ContactFace::FACE_COUNT_PENDING, $cachedFaces[$key] ?? null);
+				if ($face !== null) {
+					$photos[] = ['face' => $face, 'data' => $entry['data']];
+				}
+			}
+			unset($toAnalyze);
+			$report['scheduled'] = $this->photoTaskService->schedule($userId, $photos);
+			unset($photos);
+		} elseif (count($toAnalyze) > 0) {
 			$analyzed = $this->analyzer->analyze(array_map(static fn (array $entry): string => $entry['data'], $toAnalyze));
 			$report['analyzed'] = count($analyzed);
 			foreach ($analyzed as $key => $result) {
@@ -217,7 +240,7 @@ final class ContactLinkService {
 			$report['linked']++;
 		}
 
-		$this->logger->info('Linked ' . $report['linked'] . ' face clusters of user ' . $userId . ' to contacts (' . $report['analyzed'] . ' contact photos analyzed, ' . $report['ambiguous'] . ' ambiguous, ' . $report['unlinked'] . ' links to removed contacts dropped)');
+		$this->logger->info('Linked ' . $report['linked'] . ' face clusters of user ' . $userId . ' to contacts (' . $report['analyzed'] . ' contact photos analyzed, ' . $report['scheduled'] . ' handed over for analysis, ' . $report['ambiguous'] . ' ambiguous, ' . $report['unlinked'] . ' links to removed contacts dropped)');
 		return $report;
 	}
 
@@ -402,8 +425,9 @@ final class ContactLinkService {
 
 	/**
 	 * @param list<float>|null $vector
+	 * @return ContactFace|null The stored face, or null when it could not be stored
 	 */
-	private function storeCachedFace(string $userId, string $addressBook, string $uid, string $hash, ?array $vector, int $faceCount, ?ContactFace $existing): void {
+	private function storeCachedFace(string $userId, string $addressBook, string $uid, string $hash, ?array $vector, int $faceCount, ?ContactFace $existing): ?ContactFace {
 		$face = $existing ?? new ContactFace();
 		$face->setUserId($userId);
 		$face->setAddressBook($addressBook);
@@ -413,12 +437,12 @@ final class ContactLinkService {
 		$face->setFaceCount($faceCount);
 		try {
 			if ($existing === null) {
-				$this->contactFaceMapper->insert($face);
-			} else {
-				$this->contactFaceMapper->update($face);
+				return $this->contactFaceMapper->insert($face);
 			}
+			return $this->contactFaceMapper->update($face);
 		} catch (\OCP\DB\Exception $e) {
 			$this->logger->warning('Could not cache the face of contact ' . $uid, ['exception' => $e]);
+			return null;
 		}
 	}
 

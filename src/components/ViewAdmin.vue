@@ -138,7 +138,7 @@
 					{{ t('recognize', 'Link recognized people to contacts automatically (compares the photos of contacts with the recognized faces once a day; links can be changed in the Photos and Contacts apps)') }}
 				</NcCheckboxRadioSwitch>
 				<NcNoteCard v-if="settings['faces.enabled'] && settings['faces.contactLinking'] && settings['taskprocessing.enabled']" type="info">
-					{{ t('recognize', 'Automatic linking is not available with the TaskProcessing backend, as it cannot analyze contact photos. People can still be linked to contacts by hand.') }}
+					{{ t('recognize', 'With the TaskProcessing backend, contact photos are handed over for analysis in a hidden folder ".recognize-contact-photos" in the home folder of each user. They are deleted again once they are analyzed.') }}
 				</NcNoteCard>
 			</p>
 		</NcSettingsSection>
