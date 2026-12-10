@@ -328,7 +328,7 @@ final class ContactLinkService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function getLinkedContacts(array $clusters): array {
-		/** @var array<string, list<FaceCluster>> $byUser */
+		/** @var array<array-key, list<FaceCluster>> $byUser Numeric user ids become int keys */
 		$byUser = [];
 		foreach ($clusters as $cluster) {
 			if ($cluster->isLinked()) {
