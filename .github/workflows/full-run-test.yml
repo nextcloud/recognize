@@ -7,6 +7,7 @@ on:
       - 'src/**'
       - 'package.json'
       - 'composer.lock'
+      - 'tests/contact-linking-e2e.sh'
   push:
     branches:
       - main
@@ -16,6 +17,7 @@ on:
       - 'src/**'
       - 'package.json'
       - 'composer.lock'
+      - 'tests/contact-linking-e2e.sh'
 
 env:
   APP_NAME: recognize
@@ -126,6 +128,9 @@ jobs:
           rm -rf models # Make it download from github
           wget https://github.com/nextcloud/recognize/releases/download/v3.4.0/test-files.zip
           unzip test-files.zip -d tests/res/
+          # Keep the ID photos out of the uploaded files; they become the photos of contacts
+          mkdir $GITHUB_WORKSPACE/contact-photos
+          mv tests/res/FaceID-550/*/*_0ID.jpg $GITHUB_WORKSPACE/contact-photos/
 
       - name: Set up Nextcloud and install app
         if: ${{ matrix.databases != 'pgsql'}}
@@ -183,6 +188,13 @@ jobs:
         run: |
           ./occ recognize:classify
           ./occ recognize:cluster-faces
+
+      - name: Link face clusters to contacts
+        if: ${{ matrix.faces-enabled }}
+        run: |
+          apps/${{ env.APP_NAME }}/tests/contact-linking-e2e.sh setup contact-photos
+          ./occ recognize:link-contacts
+          apps/${{ env.APP_NAME }}/tests/contact-linking-e2e.sh check contact-photos
 
       - name: Install cadaver
         if: ${{ matrix.faces-enabled }}
@@ -313,6 +325,9 @@ jobs:
           rm -rf models # Make it download from github
           wget https://github.com/nextcloud/recognize/releases/download/v3.4.0/test-files.zip
           unzip test-files.zip -d tests/res/
+          # Keep the ID photos out of the uploaded files; they become the photos of contacts
+          mkdir $GITHUB_WORKSPACE/contact-photos
+          mv tests/res/FaceID-550/*/*_0ID.jpg $GITHUB_WORKSPACE/contact-photos/
 
       - name: Set up Nextcloud and install app
         run: |
@@ -480,6 +495,36 @@ jobs:
       - name: Cluster faces
         run: |
           ./occ recognize:cluster-faces
+
+      - name: Link face clusters to contacts via TaskProcessing
+        if: ${{ matrix.faces-enabled }}
+        run: |
+          sq() { sqlite3 -cmd ".timeout 60000" data/nextcloud.db "$1"; }
+          CONTACTS=$(ls contact-photos/*_0ID.jpg | wc -l)
+          apps/${{ env.APP_NAME }}/tests/contact-linking-e2e.sh setup contact-photos
+
+          # The first run hands the contact photos over to the ExApp and links nothing yet
+          OUT=$(./occ recognize:link-contacts --user admin)
+          echo "$OUT"
+          echo "$OUT" | grep -q "^admin: 0 linked, 0 contact photos analyzed, $CONTACTS handed over"
+          # While that task is pending, the photos are not handed over again
+          OUT=$(./occ recognize:link-contacts --user admin)
+          echo "$OUT"
+          echo "$OUT" | grep -q "^admin: 0 linked, 0 contact photos analyzed, 0 handed over"
+
+          # Once the ExApp reports the result, the TaskResultListener stores the faces
+          # and queues a LinkContactsJob, which cron runs
+          for i in $(seq 1 60); do
+            sq "delete from oc_jobs where class like '%ClusterFacesJob';" || true
+            php cron.php || true
+            TASKS=$(sq "select group_concat(status) from oc_taskprocessing_tasks where app_id = 'recognize' and custom_id = 'contact-photos';")
+            LINKED=$(sq "select count(*) from oc_recognize_face_clusters where user_id = 'admin' and contact_link_source = 'auto';")
+            echo "round $i: contact photo task status=$TASKS, automatically linked clusters=$LINKED"
+            if [ "$LINKED" -ge "$CONTACTS" ]; then break; fi
+            sleep 10
+          done
+
+          apps/${{ env.APP_NAME }}/tests/contact-linking-e2e.sh check contact-photos
 
       - name: Install cadaver
         if: ${{ matrix.faces-enabled }}
