@@ -81,7 +81,8 @@ final class ClusterFacesJob extends QueuedJob {
 		$moreDetectionsLeft = false;
 		try {
 			$moreDetectionsLeft = $this->clusterAnalyzer->calculateClusters($userId, self::getBatchSize());
-			if ($this->contactLinkService->isAutoLinkingAvailable()) {
+			// Linking reads every contact photo of the user, so only do it once all batches are clustered
+			if (!$moreDetectionsLeft && $this->contactLinkService->isAutoLinkingAvailable()) {
 				$this->jobList->add(LinkContactsJob::class, ['userId' => $userId]);
 			}
 		} catch (\Throwable $e) {

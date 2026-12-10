@@ -47,13 +47,13 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		$this->previewManager = $previewManager;
 	}
 
-	/**
-	 * @inheritDoc
-	 */
 	public function getCluster(): FaceCluster {
 		return $this->cluster;
 	}
 
+	/**
+	 * @inheritDoc
+	 */
 	public function getName(): string {
 		return $this->cluster->getTitle() !== '' ? $this->cluster->getTitle() : ''.$this->cluster->getId();
 	}

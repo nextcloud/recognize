@@ -136,6 +136,63 @@ final class ContactsService {
 	}
 
 	/**
+	 * Look up many contacts at once, with one query per address book and chunk
+	 * instead of one per contact.
+	 *
+	 * @param list<array{addressBook: string, uid: string}> $refs
+	 * @return array<string, ContactCard> The contacts found, keyed by self::contactKey() of the requested address book URI and UID
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findContacts(string $userId, array $refs): array {
+		/** @var array<int, array{book: array{id: int, uri: string, displayName: string, readOnly: bool}, uids: array<string, list<string>>}> $byBook */
+		$byBook = [];
+		foreach ($refs as $ref) {
+			$book = $this->findAddressBook($userId, $ref['addressBook']);
+			if ($book === null) {
+				continue;
+			}
+			$byBook[$book['id']] ??= ['book' => $book, 'uids' => []];
+			// Remember under which address book URI each UID was asked for
+			$byBook[$book['id']]['uids'][$ref['uid']][] = $ref['addressBook'];
+		}
+
+		$contacts = [];
+		foreach ($byBook as $bookId => $entry) {
+			foreach (array_chunk(array_keys($entry['uids']), self::CARD_CHUNK_SIZE) as $uids) {
+				$qb = $this->db->getQueryBuilder();
+				$qb->select('uri')
+					->from('cards')
+					->where($qb->expr()->eq('addressbookid', $qb->createNamedParameter($bookId, IQueryBuilder::PARAM_INT)))
+					->andWhere($qb->expr()->in('uid', $qb->createNamedParameter(array_map('strval', $uids), IQueryBuilder::PARAM_STR_ARRAY)));
+				$result = $qb->executeQuery();
+				$uris = [];
+				while ($row = $result->fetch()) {
+					$uris[] = (string)$row['uri'];
+				}
+				$result->closeCursor();
+				if (count($uris) === 0) {
+					continue;
+				}
+				/** @var array<string, mixed> $row */
+				foreach ($this->cardDavBackend->getMultipleCards($bookId, $uris) as $row) {
+					$card = $this->rowToCard($entry['book'], $row);
+					if ($card === null) {
+						continue;
+					}
+					foreach ($entry['uids'][$card->getUid()] ?? [] as $requestedUri) {
+						$contacts[self::contactKey($requestedUri, $card->getUid())] = $card;
+					}
+				}
+			}
+		}
+		return $contacts;
+	}
+
+	public static function contactKey(string $addressBookUri, string $uid): string {
+		return $addressBookUri . "\0" . $uid;
+	}
+
+	/**
 	 * Contacts of the user whose name or email matches the pattern, across all
 	 * their address books. An empty pattern lists the first contacts of each book.
 	 *
@@ -191,8 +248,9 @@ final class ContactsService {
 			// https://tools.ietf.org/html/rfc6350#section-6.2.4
 			$vCard->add('PHOTO', 'data:' . $mimeType . ';base64,' . base64_encode($data), ['VALUE' => 'URI']);
 		} else {
-			// https://tools.ietf.org/html/rfc2426#section-3.1.4
-			$vCard->add('PHOTO', $data, ['ENCODING' => 'b', 'TYPE' => strtoupper(substr($mimeType, strlen('image/')))]);
+			// vCard 3.0 (https://tools.ietf.org/html/rfc2426#section-3.1.4) calls the encoding b, vCard 2.1 calls it BASE64
+			$encoding = $vCard->getDocumentType() === VCard::VCARD21 ? 'BASE64' : 'b';
+			$vCard->add('PHOTO', $data, ['ENCODING' => $encoding, 'TYPE' => strtoupper(substr($mimeType, strlen('image/')))]);
 		}
 
 		$this->cardDavBackend->updateCard($contact->getAddressBookId(), $contact->getUri(), $vCard->serialize());

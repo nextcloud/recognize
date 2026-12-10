@@ -172,6 +172,41 @@ class ContactLinkTest extends TestCase {
 		self::assertSame('uid-kept', $manual->getContactUid());
 	}
 
+	public function testAutomaticLinkIsRemovedWhenAnotherClusterKeepsAManualLinkToTheSameContact(): void {
+		// The manual link comes first, so the contact counts as linked before the automatic link is checked
+		$manual = $this->createCluster('Manual');
+		$this->contactLinkService->linkCluster($manual, $this->createContact('uid-shared', 'Shared'), FaceCluster::LINK_SOURCE_MANUAL);
+		$auto = $this->createCluster('Auto');
+		$this->contactLinkService->linkCluster($auto, $this->createContact('uid-shared', 'Shared'), FaceCluster::LINK_SOURCE_AUTO);
+
+		$removed = 0;
+		$this->contactLinkService->removeStaleLinks(self::TEST_USER1, $removed);
+		self::assertSame(1, $removed);
+		self::assertFalse($this->faceClusterMapper->find($auto->getId())->isLinked());
+		self::assertTrue($this->faceClusterMapper->find($manual->getId())->isLinked());
+	}
+
+	public function testLargestDetectionsOfClusterComeFirst(): void {
+		$cluster = $this->createCluster('Sizes', 0);
+		foreach ([0.2, 0.6, 0.4] as $i => $size) {
+			$detection = new FaceDetection();
+			$detection->setUserId(self::TEST_USER1);
+			$detection->setFileId(5000 + $i);
+			$detection->setVector(array_fill(0, 128, 0.0));
+			$detection->setX(0.1);
+			$detection->setY(0.1);
+			$detection->setHeight($size);
+			$detection->setWidth($size);
+			$detection->setClusterId($cluster->getId());
+			$this->faceDetectionMapper->insertWithoutDeduplication($detection);
+		}
+
+		$largest = $this->faceDetectionMapper->findLargestByClusterId($cluster->getId(), 2);
+		self::assertCount(2, $largest);
+		self::assertEqualsWithDelta(0.6, $largest[0]->getWidth(), 0.0001);
+		self::assertEqualsWithDelta(0.4, $largest[1]->getWidth(), 0.0001);
+	}
+
 	public function testDeletingClusterRemovesLink(): void {
 		$cluster = $this->createCluster('Carol');
 		$this->contactLinkService->linkCluster($cluster, $this->createContact('uid-c', 'Carol'), FaceCluster::LINK_SOURCE_MANUAL);
