@@ -9,8 +9,10 @@ namespace OCA\Recognize\AppInfo;
 
 use OCA\DAV\Connector\Sabre\Principal;
 use OCA\DAV\Events\SabrePluginAddEvent;
+use OCA\Files_Trashbin\Events\MoveToTrashEvent;
 use OCA\Recognize\Capabilities;
 use OCA\Recognize\Dav\Faces\PropFindPlugin;
+use OCA\Recognize\Hooks\ContactPhotoTrashListener;
 use OCA\Recognize\Hooks\FileListener;
 use OCA\Recognize\Hooks\UserDeletedListener;
 use OCA\Recognize\TaskProcessing\AudioClassificationTaskType;
@@ -70,6 +72,7 @@ final class Application extends App implements IBootstrap {
 		$context->registerCapability(Capabilities::class);
 
 		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
+		$context->registerEventListener(MoveToTrashEvent::class, ContactPhotoTrashListener::class);
 
 		$context->registerTaskProcessingTaskType(ImageClassificationTaskType::class);
 		$context->registerTaskProcessingTaskType(VideoClassificationTaskType::class);

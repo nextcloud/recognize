@@ -130,7 +130,7 @@ Any configuration is done in Settings/Recognize of your Nextcloud instance.
 
 Recognized people can be linked to the contacts of the Contacts app. Once a day, recognize compares the photos of all contacts that are not linked yet with the recognized people and links a person when exactly one person matches the photo. A person that has no name yet takes the name of the contact it is linked to, whether the link was made automatically or by hand. The linked contact is shown on the page of the person in the Photos app, where the link can also be made, changed or removed by hand, and a photo of the person can be used as the photo of the contact. In the Contacts app, the photo of a contact can be picked from the recognized faces.
 
-Automatic linking can be turned off in the admin settings and runs on demand with `occ recognize:link-contacts`. It needs the built-in face recognition; with the TaskProcessing backend, people can only be linked by hand.
+Automatic linking can be turned off in the admin settings and runs on demand with `occ recognize:link-contacts`. With the TaskProcessing backend, the contact photos are analyzed asynchronously: they are written to a hidden folder `.recognize-contact-photos` in the home folder of the user, which is excluded from recognition, handed to the TaskProcessing provider, and deleted once their analysis is done. The people are linked as soon as the results arrive.
 
 #### Ignoring directories
 

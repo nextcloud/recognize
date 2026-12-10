@@ -27,6 +27,12 @@ use OCP\AppFramework\Db\Entity;
  * @psalm-suppress PropertyNotSetInConstructor
  */
 final class ContactFace extends Entity {
+	/**
+	 * The face count of a contact photo that was handed to the TaskProcessing
+	 * backend and whose result has not arrived yet.
+	 */
+	public const FACE_COUNT_PENDING = -1;
+
 	protected ?string $userId = null;
 	protected ?string $addressBook = null;
 	protected ?string $contactUid = null;
@@ -46,6 +52,13 @@ final class ContactFace extends Entity {
 		$this->addType('photoHash', 'string');
 		$this->addType('faceVector', 'json');
 		$this->addType('faceCount', 'integer');
+	}
+
+	/**
+	 * Whether the photo is still being analyzed by the TaskProcessing backend.
+	 */
+	public function isPending(): bool {
+		return $this->getFaceCount() === self::FACE_COUNT_PENDING;
 	}
 
 	/**

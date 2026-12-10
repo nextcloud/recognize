@@ -37,6 +37,20 @@ final class ContactFaceMapper extends QBMapper {
 	}
 
 	/**
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function findById(string $userId, int $id): ContactFace {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(ContactFace::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('id', $qb->createPositionalParameter($id)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId)));
+		return $this->findEntity($qb);
+	}
+
+	/**
 	 * @return list<ContactFace>
 	 * @throws Exception
 	 */
