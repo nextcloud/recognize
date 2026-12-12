@@ -40,7 +40,7 @@ final class SettingsServiceAuditTest extends TestCase {
 			});
 		$this->jobList = $this->createMock(IJobList::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
-		$this->service = new SettingsService($this->config, $this->jobList, $this->eventDispatcher, $this->createMock(IDBConnection::class));
+		$this->service = new SettingsService($this->config, $this->jobList, $this->eventDispatcher, $this->createMock(IDBConnection::class), new \OCA\Recognize\Db\ContactFaceMapper($this->createMock(IDBConnection::class)));
 	}
 
 	public function testChangedSettingIsLogged(): void {
