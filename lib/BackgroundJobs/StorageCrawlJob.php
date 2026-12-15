@@ -62,58 +62,82 @@ final class StorageCrawlJob extends QueuedJob {
 		// Remove current iteration
 		$this->jobList->remove(self::class, $argument);
 
-		/** @var ?QueueFile $queueFile */
-		$queueFile = null;
-		$i = 0;
+		// Collect the page first and queue it in batches per model (one
+		// existence query and multi-row inserts instead of per-file round
+		// trips). The landmarks precondition tags for the whole page are
+		// also fetched in one call below.
+		/** @var array<string, list<QueueFile>> $byModel */
+		$byModel = [];
+		/** @var list<QueueFile> $landmarkCandidates */
+		$landmarkCandidates = [];
+		$lastFileIdOfPage = null;
 		foreach ($this->storageService->getFilesInMount($storageId, $overrideRoot, $models, $lastFileId, self::BATCH_SIZE) as $file) {
-			$i++;
+			$lastFileIdOfPage = $file['fileid'];
 			$queueFile = new QueueFile();
 			$queueFile->setStorageId($storageId);
 			$queueFile->setRootId($rootId);
 			$queueFile->setFileId($file['fileid']);
 			$queueFile->setUpdate(false);
-			try {
-				if ($file['image']) {
-					if (in_array(ImagenetClassifier::MODEL_NAME, $models)) {
-						$this->queue->insertIntoQueue(ImagenetClassifier::MODEL_NAME, $queueFile);
-					}
-					if (!in_array(ImagenetClassifier::MODEL_NAME, $models) && in_array(LandmarksClassifier::MODEL_NAME, $models)) {
-						$tags = $this->tagManager->getTagsForFiles([(string)$queueFile->getFileId()]);
-						$fileTags = $tags[$queueFile->getFileId()];
-						$landmarkTags = array_filter($fileTags, function ($tag) {
-							return in_array($tag->getName(), LandmarksClassifier::PRECONDITION_TAGS);
-						});
-						if (count($landmarkTags) > 0) {
-							$this->queue->insertIntoQueue(LandmarksClassifier::MODEL_NAME, $queueFile);
-						}
-					}
-					if (in_array(ClusteringFaceClassifier::MODEL_NAME, $models)) {
-						$this->queue->insertIntoQueue(ClusteringFaceClassifier::MODEL_NAME, $queueFile);
-					}
+			if ($file['image']) {
+				if (in_array(ImagenetClassifier::MODEL_NAME, $models, true)) {
+					$byModel[ImagenetClassifier::MODEL_NAME][] = $queueFile;
+				} elseif (in_array(LandmarksClassifier::MODEL_NAME, $models, true)) {
+					// Landmarks without Imagenet runs only on files that
+					// Imagenet already tagged with a precondition tag.
+					$landmarkCandidates[] = $queueFile;
 				}
-				if ($file['video']) {
-					$this->queue->insertIntoQueue(MovinetClassifier::MODEL_NAME, $queueFile);
+				if (in_array(ClusteringFaceClassifier::MODEL_NAME, $models, true)) {
+					$byModel[ClusteringFaceClassifier::MODEL_NAME][] = $queueFile;
 				}
-				if ($file['audio']) {
-					$this->queue->insertIntoQueue(MusicnnClassifier::MODEL_NAME, $queueFile);
-				}
-			} catch (Exception $e) {
-				// Don't abort the whole crawl on a transient insert failure
-				// (e.g. "database is locked" under WAL contention): break out so
-				// the reschedule below re-queues from the current file and the
-				// crawl resumes next run instead of orphaning all remaining files.
-				$this->logger->error('Failed to add file to queue', ['exception' => $e]);
-				break;
+			}
+			// As before, video/audio queueing is not restricted to $models
+			// here; QueueService drops files of disabled models itself.
+			if ($file['video']) {
+				$byModel[MovinetClassifier::MODEL_NAME][] = $queueFile;
+			}
+			if ($file['audio']) {
+				$byModel[MusicnnClassifier::MODEL_NAME][] = $queueFile;
 			}
 		}
 
-		if ($queueFile) {
+		$resumeAfterId = $lastFileIdOfPage;
+		try {
+			if ($landmarkCandidates !== []) {
+				$tags = $this->tagManager->getTagsForFiles(array_map(static fn (QueueFile $file): string => (string)$file->getFileId(), $landmarkCandidates));
+				foreach ($landmarkCandidates as $queueFile) {
+					$fileTags = $tags[$queueFile->getFileId()] ?? [];
+					$hasPreconditionTag = false;
+					foreach ($fileTags as $tag) {
+						if (in_array($tag->getName(), LandmarksClassifier::PRECONDITION_TAGS, true)) {
+							$hasPreconditionTag = true;
+							break;
+						}
+					}
+					if ($hasPreconditionTag) {
+						$byModel[LandmarksClassifier::MODEL_NAME][] = $queueFile;
+					}
+				}
+			}
+			foreach ($byModel as $model => $queueFiles) {
+				$this->queue->insertIntoQueueBatch($model, $queueFiles);
+			}
+		} catch (Exception $e) {
+			// Don't abort the whole crawl on a transient insert failure
+			// (e.g. "database is locked" under WAL contention): resume from
+			// before this page so the next run re-processes it (batch
+			// inserts deduplicate already-queued files) instead of
+			// orphaning all remaining files of the page.
+			$this->logger->error('Failed to add files to queue', ['exception' => $e]);
+			$resumeAfterId = $lastFileId;
+		}
+
+		if ($resumeAfterId !== null) {
 			// Schedule next iteration
 			$this->jobList->add(self::class, [
 				'storage_id' => $storageId,
 				'root_id' => $rootId,
 				'override_root' => $overrideRoot,
-				'last_file_id' => $queueFile->getFileId(),
+				'last_file_id' => $resumeAfterId,
 				'models' => $models,
 			]);
 		}

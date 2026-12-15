@@ -148,6 +148,65 @@ final class QueueMapper extends QBMapper {
 	 * @return \OCA\Recognize\Db\QueueFile
 	 * @throws \OCP\DB\Exception
 	 */
+	/**
+	 * File ids of the given ids that are already in the queue of the model,
+	 * in one query per chunk (instead of one EXISTS query per file).
+	 *
+	 * @param string $model
+	 * @param list<int> $fileIds
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findExistingFileIds(string $model, array $fileIds) : array {
+		$fileIds = array_values(array_unique(array_map('intval', $fileIds)));
+		if ($fileIds === []) {
+			return [];
+		}
+		$found = [];
+		// Chunk to stay well below SQLite's bound-parameter limit
+		foreach (array_chunk($fileIds, 500) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$result = $qb->selectDistinct('file_id')
+				->from($this->getQueueTable($model))
+				->where($qb->expr()->in('file_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)))
+				->executeQuery();
+			/** @var list<int|string> $rows */
+			$rows = $result->fetchAll(\PDO::FETCH_COLUMN);
+			$result->closeCursor();
+			$found = array_merge($found, array_map('intval', $rows));
+		}
+		return array_values(array_unique($found));
+	}
+
+	/**
+	 * Insert multiple queue items in multi-row INSERT statements
+	 * (one statement per chunk instead of one per file).
+	 *
+	 * Callers are responsible for filtering out files that are already
+	 * queued (see findExistingFileIds()).
+	 *
+	 * @param string $model
+	 * @param list<\OCA\Recognize\Db\QueueFile> $files
+	 * @throws \OCP\DB\Exception
+	 */
+	public function insertIntoQueueBatch(string $model, array $files) : void {
+		// Chunk rows to stay well below SQLite's bound-parameter limit
+		// (4 parameters per row).
+		foreach (array_chunk($files, 100) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->insert($this->getQueueTable($model));
+			foreach ($chunk as $file) {
+				$qb->values([
+					'file_id' => $qb->createPositionalParameter($file->getFileId(), IQueryBuilder::PARAM_INT),
+					'storage_id' => $qb->createPositionalParameter($file->getStorageId(), IQueryBuilder::PARAM_INT),
+					'root_id' => $qb->createPositionalParameter($file->getRootId(), IQueryBuilder::PARAM_INT),
+					'update' => $qb->createPositionalParameter($file->getUpdate(), IQueryBuilder::PARAM_BOOL)
+				]);
+			}
+			$qb->executeStatement();
+		}
+	}
+
 	public function insertIntoQueue(string $model, QueueFile $file) : QueueFile {
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert($this->getQueueTable($model))

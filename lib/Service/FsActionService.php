@@ -248,14 +248,25 @@ final class FsActionService {
 				return;
 			}
 			// For normal inserts we probably get one event per node, but, when removing an ignore file,
-			// we only get the folder passed here, so we recurse.
+			// we only get the folder passed here, so we recurse. The files are
+			// collected first and queued in batches per model instead of with
+			// per-file existence checks and inserts.
+			$byModel = [];
 			try {
 				/** @var Folder $node */
 				foreach ($node->getDirectoryListing() as $child) {
-					$this->onCreation($child);
+					$this->collectQueueFiles($child, $byModel);
 				}
 			} catch (NotFoundException $e) {
 				$this->logger->debug($e->getMessage(), ['exception' => $e]);
+				return;
+			}
+			foreach ($byModel as $model => $queueFiles) {
+				try {
+					$this->queue->insertIntoQueueBatch($model, $queueFiles);
+				} catch (Exception $e) {
+					$this->logger->error('Failed to add files to queue', ['exception' => $e]);
+				}
 			}
 			return;
 		}
@@ -300,6 +311,64 @@ final class FsActionService {
 		} catch (Exception $e) {
 			$this->logger->error('Failed to add file to queue', ['exception' => $e]);
 			return;
+		}
+	}
+
+	/**
+	 * Collect the queue entries for a folder subtree, grouped by model.
+	 * Mirrors the per-file checks of onCreation() for single files.
+	 *
+	 * @param array<string, list<QueueFile>> $byModel
+	 * @throws \OCP\DB\Exception
+	 * @throws \OCP\Files\InvalidPathException
+	 */
+	private function collectQueueFiles(Node $node, array &$byModel): void {
+		if ($node->getType() === FileInfo::TYPE_FOLDER) {
+			if ($this->ignoreService->isExcludedFolderPath($node->getInternalPath())) {
+				return;
+			}
+			try {
+				/** @var Folder $node */
+				foreach ($node->getDirectoryListing() as $child) {
+					$this->collectQueueFiles($child, $byModel);
+				}
+			} catch (NotFoundException $e) {
+				$this->logger->debug($e->getMessage(), ['exception' => $e]);
+			}
+			return;
+		}
+
+		$storageId = $node->getMountPoint()->getNumericStorageId();
+		if ($storageId === null) {
+			$this->logger->debug('Storage ID is null for node ' . $node->getId());
+			return;
+		}
+
+		if ($this->isFileIgnored($node)) {
+			$this->logger->debug('File ignored, skipping: ' . $node->getId());
+			return;
+		}
+
+		$queueFile = new QueueFile();
+		$queueFile->setStorageId($storageId);
+		$queueFile->setRootId($node->getMountPoint()->getStorageRootId());
+		try {
+			$queueFile->setFileId($node->getId());
+		} catch (InvalidPathException|NotFoundException $e) {
+			$this->logger->warning($e->getMessage(), ['exception' => $e]);
+			return;
+		}
+		$queueFile->setUpdate(false);
+
+		if (in_array($node->getMimetype(), Constants::IMAGE_FORMATS)) {
+			$byModel[ImagenetClassifier::MODEL_NAME][] = $queueFile;
+			$byModel[ClusteringFaceClassifier::MODEL_NAME][] = $queueFile;
+		}
+		if (in_array($node->getMimetype(), Constants::VIDEO_FORMATS)) {
+			$byModel[MovinetClassifier::MODEL_NAME][] = $queueFile;
+		}
+		if (in_array($node->getMimetype(), Constants::AUDIO_FORMATS)) {
+			$byModel[MusicnnClassifier::MODEL_NAME][] = $queueFile;
 		}
 	}
 

@@ -71,6 +71,63 @@ final class QueueService {
 	}
 
 	/**
+	 * Filter out files that are already queued and duplicates within the
+	 * batch itself, keeping the first occurrence of each file id.
+	 *
+	 * @param list<QueueFile> $files
+	 * @param list<int> $existingFileIds
+	 * @return list<QueueFile>
+	 */
+	public static function groupNewQueueFiles(array $files, array $existingFileIds): array {
+		$seen = array_fill_keys($existingFileIds, true);
+		$newFiles = [];
+		foreach ($files as $file) {
+			$fileId = $file->getFileId();
+			if (isset($seen[$fileId])) {
+				continue;
+			}
+			$seen[$fileId] = true;
+			$newFiles[] = $file;
+		}
+		return $newFiles;
+	}
+
+	/**
+	 * Batch variant of insertIntoQueue(): one existence query and multi-row
+	 * inserts for many files instead of per-file round trips, and one job
+	 * scheduling check per (storage, root) instead of per file.
+	 *
+	 * @param list<QueueFile> $files
+	 * @throws \OCP\DB\Exception
+	 */
+	public function insertIntoQueueBatch(string $model, array $files) : void {
+		if ($files === []) {
+			return;
+		}
+		// Only add to queue if this model is actually enabled
+		if ($this->config->getAppValueString($model.'.enabled', 'false') !== 'true') {
+			return;
+		}
+
+		$existingFileIds = $this->queueMapper->findExistingFileIds($model, array_map(static fn (QueueFile $file): int => $file->getFileId(), $files));
+		$newFiles = self::groupNewQueueFiles($files, $existingFileIds);
+		if ($newFiles === []) {
+			return;
+		}
+
+		$this->queueMapper->insertIntoQueueBatch($model, $newFiles);
+
+		$scheduled = [];
+		foreach ($newFiles as $file) {
+			$key = $file->getStorageId() . ':' . $file->getRootId();
+			if (!isset($scheduled[$key])) {
+				$scheduled[$key] = true;
+				$this->scheduleJob($model, $file);
+			}
+		}
+	}
+
+	/**
 	 * @param string $model
 	 * @param \OCA\Recognize\Db\QueueFile $file
 	 * @param string|null $userId
