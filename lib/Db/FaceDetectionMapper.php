@@ -474,6 +474,15 @@ final class FaceDetectionMapper extends QBMapper {
 	}
 
 	/**
+	 * Drop the memoized preview detection of a cluster so the next lookup
+	 * re-runs the selection query. Used when a stored preview reference
+	 * turned out to be stale (its detection moved or was deleted).
+	 */
+	public function invalidatePreviewDetectionCache(int $clusterId): void {
+		unset($this->previewDetectionsByCluster[$clusterId]);
+	}
+
+	/**
 	 * Cursor-paginated detections of a cluster, ordered by id. For API
 	 * consumers that must not materialize a whole person at once; the DAV
 	 * collections keep enumerating all members (SabreDAV contract) through

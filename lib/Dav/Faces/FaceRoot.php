@@ -238,6 +238,9 @@ final class FaceRoot implements ICollection, IMoveTarget {
 			} catch (DoesNotExistException $e) {
 				// Referenced detection was deleted; recompute below.
 			}
+			// The memoized selection of this request may still hold the
+			// stale detection; drop it so the recomputation is fresh.
+			$this->detectionMapper->invalidatePreviewDetectionCache($this->cluster->getId());
 		}
 
 		$detection = $this->detectionMapper->findDetectionForPreviewImageByClusterId($this->cluster->getId());
