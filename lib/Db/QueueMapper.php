@@ -61,6 +61,10 @@ final class QueueMapper extends QBMapper {
 			->from($this->getQueueTable($model))
 			->where($qb->expr()->eq('storage_id', $qb->createPositionalParameter($storageId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('root_id', $qb->createPositionalParameter($rootId, IQueryBuilder::PARAM_INT)))
+			// FIFO: oldest queued file first. Without an ORDER BY the
+			// database returns batches in arbitrary order, and a file that
+			// keeps losing the race can be starved by newer arrivals.
+			->orderBy('id', 'ASC')
 			->setMaxResults($n);
 
 		return $this->findEntities($qb);
