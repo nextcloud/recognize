@@ -202,7 +202,6 @@ final class ClassifierImageConversionTest extends TestCase {
 		$this->assertTrue($method->invoke(null, IMAGETYPE_JPEG));
 		$this->assertTrue($method->invoke(null, IMAGETYPE_PNG));
 		$this->assertTrue($method->invoke(null, IMAGETYPE_GIF));
-		$this->assertTrue($method->invoke(null, IMAGETYPE_BMP));
 
 		// GD cannot decode these; only a preview from the preview manager works.
 		$this->assertFalse($method->invoke(null, IMAGETYPE_TIFF_II));
@@ -210,7 +209,67 @@ final class ClassifierImageConversionTest extends TestCase {
 		$this->assertFalse($method->invoke(null, 19)); // AVIF
 
 		$gdInfo = gd_info();
-		$webpSupported = is_array($gdInfo) && ($gdInfo['WebP Support'] ?? false) === true;
-		$this->assertSame($webpSupported, $method->invoke(null, IMAGETYPE_WEBP));
+		$this->assertSame(($gdInfo['BMP Support'] ?? false) === true, $method->invoke(null, IMAGETYPE_BMP));
+		$this->assertSame(($gdInfo['WebP Support'] ?? false) === true, $method->invoke(null, IMAGETYPE_WEBP));
+	}
+
+	public function testNodeCanDecodeImageType(): void {
+		$method = new \ReflectionMethod(Classifier::class, 'nodeCanDecodeImageType');
+		$method->setAccessible(true);
+
+		// Formats the Node classifiers decode natively, even without GD.
+		$this->assertTrue($method->invoke(null, IMAGETYPE_JPEG));
+		$this->assertTrue($method->invoke(null, IMAGETYPE_PNG));
+		$this->assertTrue($method->invoke(null, IMAGETYPE_GIF));
+		$this->assertTrue($method->invoke(null, IMAGETYPE_BMP));
+		$this->assertTrue($method->invoke(null, IMAGETYPE_WEBP));
+
+		$this->assertFalse($method->invoke(null, IMAGETYPE_TIFF_II));
+		$this->assertFalse($method->invoke(null, IMAGETYPE_TIFF_MM));
+		$this->assertFalse($method->invoke(null, 19)); // AVIF
+	}
+
+	public function testBmpWithoutPreviewProviderIsClassified(): void {
+		// BMP reaches a classifier one way or another: via GD when supported,
+		// otherwise as the original file (Node decodes BMP natively).
+		$image = imagecreatetruecolor(1, 1);
+		self::assertNotFalse($image);
+		ob_start();
+		imagebmp($image);
+		$bytes = ob_get_clean();
+		imagedestroy($image);
+		self::assertNotFalse($bytes);
+
+		$preview = $this->createMock(IPreview::class);
+		$preview->method('isAvailable')->willReturn(false);
+
+		$classifier = $this->createClassifier($preview);
+		$path = $this->createTempFile($bytes);
+		$file = $this->createFile($path, 'image/bmp');
+
+		$this->assertSame($path, $this->convert($classifier, $file));
+	}
+
+	public function testWebpWithoutPreviewProviderIsClassified(): void {
+		if (!function_exists('imagewebp')) {
+			self::markTestSkipped('GD without WebP support: covered by testNodeCanDecodeImageType');
+		}
+
+		$image = imagecreatetruecolor(1, 1);
+		self::assertNotFalse($image);
+		ob_start();
+		imagewebp($image);
+		$bytes = ob_get_clean();
+		imagedestroy($image);
+		self::assertNotFalse($bytes);
+
+		$preview = $this->createMock(IPreview::class);
+		$preview->method('isAvailable')->willReturn(false);
+
+		$classifier = $this->createClassifier($preview);
+		$path = $this->createTempFile($bytes);
+		$file = $this->createFile($path, 'image/webp');
+
+		$this->assertSame($path, $this->convert($classifier, $file));
 	}
 }
