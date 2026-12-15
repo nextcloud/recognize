@@ -20,9 +20,9 @@ use OCP\Files\Config\IUserMountCache;
 use Psr\Log\LoggerInterface;
 
 abstract class ClassifierJob extends TimedJob {
-	public const MIN_INTERVAL_SECONDS = 60;
-	public const MAX_INTERVAL_SECONDS = 3600;
-	public const DEFAULT_INTERVAL_SECONDS = 60;
+	public const int MIN_INTERVAL_SECONDS = 60;
+	public const int MAX_INTERVAL_SECONDS = 3600;
+	public const int DEFAULT_INTERVAL_SECONDS = 60;
 
 	public function __construct(
 		ITimeFactory $time,
