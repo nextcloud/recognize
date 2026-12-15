@@ -32,9 +32,10 @@ final class DownloadModelsServiceTest extends TestCase {
 		$capturedOptions = null;
 		[$service] = $this->createServiceWithClient(static function (string $url, array $options) use (&$capturedOptions): void {
 			$capturedOptions = $options;
-			$options['progress'](1000, 0);
-			$options['progress'](1000, 250);
-			$options['progress'](1000, 1000);
+			// Guzzle/cURL invokes the callback with floats and upload counters.
+			$options['progress'](1000.0, 0.0, 0.0, 0.0);
+			$options['progress'](1000.0, 250.0, 0.0, 0.0);
+			$options['progress'](1000.0, 1000.0, 0.0, 0.0);
 			// Simulate a failed download from here on; the point of this test
 			// is the progress wiring, not a full download (which would
 			// replace the models/ directory).

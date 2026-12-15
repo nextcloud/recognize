@@ -85,12 +85,17 @@ final class DownloadModelsService {
 	 * unknown total (0, e.g. without a Content-Length) once per 10 MB.
 	 *
 	 * @param callable(string): void $log
-	 * @return \Closure(int, int): void
+	 * @return \Closure
 	 */
 	public static function createDownloadProgressLogger(callable $log): \Closure {
 		$lastPercent = -1;
 		$lastLoggedBytes = 0;
-		return static function (int $downloadTotal, int $downloaded) use ($log, &$lastPercent, &$lastLoggedBytes): void {
+		// Guzzle invokes this with (total, downloaded, uploadTotal, uploadSoFar)
+		// as floats from cURL; accept that shape and normalize to ints.
+		return static function (int|float $downloadTotal, int|float $downloaded, mixed ...$rest) use ($log, &$lastPercent, &$lastLoggedBytes): void {
+			unset($rest);
+			$downloadTotal = (int) $downloadTotal;
+			$downloaded = (int) $downloaded;
 			if ($downloadTotal > 0) {
 				$percent = min(100, intdiv($downloaded * 100, $downloadTotal));
 				if ($percent !== $lastPercent) {
