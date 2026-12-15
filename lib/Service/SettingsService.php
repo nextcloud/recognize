@@ -69,6 +69,7 @@ final class SettingsService {
 		'concurrency.enabled' => 'false',
 		'clusterFaces.concurrency' => '1',
 		'ffmpeg_binary' => '',
+		'ignore.excludedFolders' => '',
 	];
 
 	/** @var array<string,string>  */
@@ -104,6 +105,7 @@ final class SettingsService {
 		'musicnn.batchSize',
 		'concurrency.enabled',
 		'clusterFaces.concurrency',
+		'ignore.excludedFolders',
 	];
 
 	/**

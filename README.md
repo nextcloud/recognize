@@ -130,6 +130,8 @@ Any configuration is done in Settings/Recognize of your Nextcloud instance.
 
 If you want path/to/your/folder/* to be excluded from image recognition, add a file `path/to/your/folder/.noimage`. If you want to exclude it from music genre recognition, add a file `path/to/your/folder/.nomusic`. If you want to exclude it from video recognition, add a file `path/to/your/folder/.novideo`. If you want to exclude it from all recognition, add a file `path/to/your/folder/.nomedia`.
 
+To exclude folders by name — for system folders like ZFS snapshots (`.zfs`) or SMB recycle bins (`.recycle`) where no marker file can be created — enter comma-separated folder names under *Settings → Recognize → Excluded folders*. Matching folders are excluded at any depth. Files that were already classified keep their existing tags and faces.
+
 ### Manual install
 
 #### Dependencies

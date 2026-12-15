@@ -288,12 +288,9 @@ final class FileListener implements IEventListener {
 		$ignoredPaths = $this->ignoreService->getIgnoredDirectories($storageId, $ignoreMarkers);
 
 
-		foreach ($ignoredPaths as $ignoredPath) {
-			if (stripos($node->getInternalPath(), $ignoredPath ? $ignoredPath . '/' : $ignoredPath) === 0) {
-				return true;
-			}
-		}
-		return false;
+		$internalPath = $node->getInternalPath();
+		return $this->ignoreService->isPathIgnored($internalPath, $ignoredPaths)
+			|| $this->ignoreService->isExcludedFolderPath($internalPath);
 	}
 
 	/**
@@ -307,6 +304,10 @@ final class FileListener implements IEventListener {
 			return [];
 		}
 
+		if ($this->ignoreService->isExcludedFolderPath($node->getInternalPath())) {
+			return array_unique(array_merge(Constants::IMAGE_FORMATS, Constants::VIDEO_FORMATS, Constants::AUDIO_FORMATS));
+		}
+
 		$ignoredMimeTypes = [];
 		foreach ([
 			[Constants::IGNORE_MARKERS_IMAGE, Constants::IMAGE_FORMATS],
@@ -316,10 +317,8 @@ final class FileListener implements IEventListener {
 		] as $iteration) {
 			[$ignoreMarkers, $mimeTypes] = $iteration;
 			$ignoredPaths = $this->ignoreService->getIgnoredDirectories($storageId, $ignoreMarkers);
-			foreach ($ignoredPaths as $ignoredPath) {
-				if (stripos($node->getInternalPath(), $ignoredPath ? $ignoredPath . '/' : $ignoredPath) === 0) {
-					$ignoredMimeTypes = array_unique(array_merge($ignoredMimeTypes, $mimeTypes));
-				}
+			if ($this->ignoreService->isPathIgnored($node->getInternalPath(), $ignoredPaths)) {
+				$ignoredMimeTypes = array_unique(array_merge($ignoredMimeTypes, $mimeTypes));
 			}
 		}
 

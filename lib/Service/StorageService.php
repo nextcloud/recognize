@@ -90,6 +90,7 @@ final class StorageService {
 			$ignorePathsImage = $this->ignoreService->getIgnoredDirectories($storageId, Constants::IGNORE_MARKERS_IMAGE);
 			$ignorePathsVideo = $this->ignoreService->getIgnoredDirectories($storageId, Constants::IGNORE_MARKERS_VIDEO);
 			$ignorePathsAudio = $this->ignoreService->getIgnoredDirectories($storageId, Constants::IGNORE_MARKERS_AUDIO);
+			$excludedPaths = $this->ignoreService->getExcludedDirectories($storageId);
 		} catch (Exception $e) {
 			$this->logger->error('Could not fetch ignore files', ['exception' => $e]);
 			return;
@@ -119,7 +120,9 @@ final class StorageService {
 
 		try {
 			$path = $root['path'] === '' ? '' :  $root['path'] . '/';
-			$ignoreExprAll = array_map(fn (string $path): string => $qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%')), $ignorePathsAll);
+			// Excluded folders (#1385) use the same prefix exclusions as the
+			// .nomedia directories and apply to every classifier.
+			$ignoreExprAll = array_map(fn (string $path): string => $qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%')), array_merge($ignorePathsAll, $excludedPaths));
 
 			$qb->selectFileCache()
 				->whereStorageId($storageId)

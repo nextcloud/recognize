@@ -332,12 +332,9 @@ final class FsActionService {
 		$ignoredPaths = $this->ignoreService->getIgnoredDirectories($storageId, $ignoreMarkers);
 
 
-		foreach ($ignoredPaths as $ignoredPath) {
-			if (stripos($node->getInternalPath(), $ignoredPath ? $ignoredPath . '/' : $ignoredPath) === 0) {
-				return true;
-			}
-		}
-		return false;
+		$internalPath = $node->getInternalPath();
+		return $this->ignoreService->isPathIgnored($internalPath, $ignoredPaths)
+			|| $this->ignoreService->isExcludedFolderPath($internalPath);
 	}
 
 	public function onDeletion(int $nodeId, ?array $mimeTypes = null): void {
