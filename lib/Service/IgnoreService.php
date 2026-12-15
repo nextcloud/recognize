@@ -70,8 +70,15 @@ final class IgnoreService {
 	 * same prefix exclusions as the marker directories, so it applies
 	 * recursively and is filtered in SQL before pagination limits.
 	 *
+	 * The CacheQueryBuilder chain is untyped in the OCP stubs, hence the
+	 * Mixed* suppressions (the same reason getIgnoredDirectories() was
+	 * baselined before).
+	 *
 	 * @return list<string>
 	 * @throws \OCP\DB\Exception
+	 * @psalm-suppress MixedMethodCall
+	 * @psalm-suppress MixedAssignment
+	 * @psalm-suppress MixedReturnStatement
 	 */
 	public function getExcludedDirectories(int $storageId): array {
 		$names = $this->getExcludedFolderNames();
@@ -155,6 +162,9 @@ final class IgnoreService {
 	 * @param string[] $ignoreMarkers
 	 * @return list<string>
 	 * @throws \OCP\DB\Exception
+	 * @psalm-suppress MixedMethodCall
+	 * @psalm-suppress MixedAssignment
+	 * @psalm-suppress MixedReturnStatement
 	 */
 	public function getIgnoredDirectories(int $storageId, array $ignoreMarkers): array {
 		$cacheKey = $storageId . '-' . implode(',', $ignoreMarkers);
