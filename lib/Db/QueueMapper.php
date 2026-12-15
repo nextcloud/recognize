@@ -200,11 +200,13 @@ final class QueueMapper extends QBMapper {
 			$qb = $this->db->getQueryBuilder();
 			$qb->insert($this->getQueueTable($model));
 			foreach ($chunk as $file) {
+				// Named parameters: positional placeholders do not line up
+				// across multiple values() rows of one INSERT statement.
 				$qb->values([
-					'file_id' => $qb->createPositionalParameter($file->getFileId(), IQueryBuilder::PARAM_INT),
-					'storage_id' => $qb->createPositionalParameter($file->getStorageId(), IQueryBuilder::PARAM_INT),
-					'root_id' => $qb->createPositionalParameter($file->getRootId(), IQueryBuilder::PARAM_INT),
-					'update' => $qb->createPositionalParameter($file->getUpdate(), IQueryBuilder::PARAM_BOOL)
+					'file_id' => $qb->createNamedParameter($file->getFileId(), IQueryBuilder::PARAM_INT),
+					'storage_id' => $qb->createNamedParameter($file->getStorageId(), IQueryBuilder::PARAM_INT),
+					'root_id' => $qb->createNamedParameter($file->getRootId(), IQueryBuilder::PARAM_INT),
+					'update' => $qb->createNamedParameter($file->getUpdate(), IQueryBuilder::PARAM_BOOL)
 				]);
 			}
 			$qb->executeStatement();
