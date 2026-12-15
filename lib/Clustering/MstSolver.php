@@ -109,6 +109,8 @@ final class MstSolver {
 		// if d(Q,R) > d(Q) then
 		//  return;
 
+		// Initialized defensively (#965): always overwritten by nodeDistance() below.
+		$nodeDistance = 0.0;
 		$nodeDistance = $this->tree->nodeDistance($queryNode, $referenceNode);
 
 		if ($nodeDistance > 0.0) {

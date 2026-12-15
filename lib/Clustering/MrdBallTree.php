@@ -61,6 +61,10 @@ final class MrdBallTree extends BallTree {
 	 * @return float
 	 */
 	public function nodeDistance($queryNode, $referenceNode): float {
+		if ($queryNode === null || $referenceNode === null) {
+			// Defensive: a null (empty) child must not prune the search.
+			return 0.0;
+		}
 		// Use cache to accelerate repeated queries
 		if ($this->nodeIds->contains($queryNode)) {
 			$queryNodeId = $this->nodeIds[$queryNode];
@@ -187,6 +191,8 @@ final class MrdBallTree extends BallTree {
 	}
 
 	private function findNearestNeighbors($queryNode, $referenceNode, $k, $maxRange, &$bestDistances): void {
+		// Initialized defensively (#965): always overwritten by nodeDistance() below.
+		$nodeDistance = 0.0;
 		$nodeDistance = $this->nodeDistance($queryNode, $referenceNode);
 
 		if ($nodeDistance > 0.0) {
@@ -323,7 +329,8 @@ final class MrdBallTree extends BallTree {
 				[$neighborLabels, $neighborDistances] = $this->cachedRange($label, $largestOldCoreDistance);
 				// TODO: cachedRange may not return $this->sampleSize number of labels.
 				$this->coreNeighborDistances[$label] = array_combine(array_slice($neighborLabels, 0, $this->sampleSize), array_slice($neighborDistances, 0, $this->sampleSize));
-				$this->coreDistances[$label] = $neighborDistances[$this->sampleSize - 1];
+				// Fewer neighbors than the sample size: no core distance exists.
+				$this->coreDistances[$label] = $neighborDistances[$this->sampleSize - 1] ?? INF;
 
 				// If one of the old vertices is within the update radius of this new vertex,
 				// check whether the old core distance needs to be updated.
@@ -347,7 +354,10 @@ final class MrdBallTree extends BallTree {
 			$this->kNearestAll($this->sampleSize, INF);
 
 			foreach ($this->dataset->labels() as $label) {
-				$this->coreDistances[$label] = end($this->coreNeighborDistances[$label]);
+				$neighbors = $this->coreNeighborDistances[$label] ?? [];
+				// max(), not end(): with fewer neighbors than the sample size the
+				// list was never sorted, so end() would be an arbitrary neighbor.
+				$this->coreDistances[$label] = $neighbors === [] ? INF : (float) max($neighbors);
 			}
 		}
 
@@ -428,7 +438,8 @@ final class MrdBallTree extends BallTree {
 	public function getCoreDistance($label): float {
 		if (!isset($this->coreDistances[$label])) {
 			[$labels, $distances] = $this->getCoreNeighbors($label);
-			$this->coreDistances[$label] = end($distances);
+			// max(), not end(): below the sample size the distances are unsorted.
+			$this->coreDistances[$label] = $distances === [] ? INF : (float) max($distances);
 		}
 
 		return $this->coreDistances[$label];
