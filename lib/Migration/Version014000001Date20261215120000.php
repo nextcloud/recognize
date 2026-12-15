@@ -9,7 +9,6 @@ namespace OCA\Recognize\Migration;
 
 use Closure;
 use Doctrine\DBAL\Schema\SchemaException;
-use Doctrine\DBAL\Types\Types;
 use OCP\DB\ISchemaWrapper;
 use OCP\Migration\IOutput;
 use OCP\Migration\SimpleMigrationStep;
@@ -44,7 +43,7 @@ final class Version014000001Date20261215120000 extends SimpleMigrationStep {
 			return null;
 		}
 
-		$table->addColumn('preview_detection_id', Types::BIGINT, [
+		$table->addColumn('preview_detection_id', 'bigint', [
 			'notnull' => false,
 			'default' => null,
 		]);
