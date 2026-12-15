@@ -129,8 +129,8 @@
 					:disabled="!settings['faces.enabled']"
 					v-model="settings['faces.batchSize']"
 					:label-visible="true"
-					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~500 or more, in WASM mode ~50 is recommended)')"
-					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~500 or more, in WASM mode ~50 is recommended)')"
+					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~500 or more, in WASM mode ~50 is recommended)')"
+					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~500 or more, in WASM mode ~50 is recommended)')"
 					@update:model-value="onChange" />
 				<NcTextField :disabled="!settings['faces.enabled']"
 					v-model="settings['clusterFaces.concurrency']"
@@ -187,8 +187,8 @@
 					:disabled="!settings['imagenet.enabled']"
 					v-model="settings['imagenet.batchSize']"
 					:label-visible="true"
-					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
-					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
+					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
+					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
 					@update:model-value="onChange" />
 			</p>
 			<p>&nbsp;</p>
@@ -203,8 +203,8 @@
 					:disabled="!settings['imagenet.enabled'] || !settings['landmarks.enabled']"
 					v-model="settings['landmarks.batchSize']"
 					:label-visible="true"
-					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
-					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
+					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
+					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
 					@update:model-value="onChange" />
 			</p>
 		</NcSettingsSection>
@@ -234,8 +234,8 @@
 					:disabled="!settings['musicnn.enabled']"
 					v-model="settings['musicnn.batchSize']"
 					:label-visible="true"
-					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
-					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
+					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
+					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~100 or more, in WASM mode ~20 is recommended)')"
 					@update:model-value="onChange" />
 			</p>
 		</NcSettingsSection>
@@ -268,8 +268,8 @@
 					:disabled="!settings['movinet.enabled']"
 					v-model="settings['movinet.batchSize']"
 					:label-visible="true"
-					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~20 or more, in WASM mode ~5 is recommended)')"
-					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~20 or more, in WASM mode ~5 is recommended)')"
+					:label="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~20 or more, in WASM mode ~5 is recommended)')"
+					:title="t('recognize', 'The number of files to process per job run (A job will be scheduled regularly; For normal operation ~20 or more, in WASM mode ~5 is recommended)')"
 					@update:model-value="onChange" />
 			</p>
 		</NcSettingsSection>
@@ -324,6 +324,19 @@
 					@update:model-value="onChange">
 					{{ t('recognize', 'Enable unlimited concurrency of classifier processes') }}
 				</NcCheckboxRadioSwitch>
+			</p>
+		</NcSettingsSection>
+		<NcSettingsSection :name="t('recognize', 'Background job interval')">
+			<p>{{ t('recognize', 'While files are queued, each classifier background job re-checks its queue at this interval. Raising it reduces background activity on idle systems.') }}</p>
+			<p>
+				<NcTextField v-model="settings['classifier.intervalSeconds']"
+					type="number"
+					:min="60"
+					:step="60"
+					:max="3600"
+					:label="t('recognize', 'Classifier job interval in seconds (60-3600)')"
+					:label-visible="true"
+					@update:model-value="onChange" />
 			</p>
 		</NcSettingsSection>
 		<NcSettingsSection v-if="!settings['taskprocessing.enabled']" :name="t('recognize', 'TensorFlow WASM mode')">
@@ -512,7 +525,7 @@ const TASK_PROCESSING_TASK_TYPES = {
 	musicnn: 'recognize:audio:classification',
 }
 
-const SETTINGS = ['tensorflow.cores', 'tensorflow.gpu', 'tensorflow.purejs', 'imagenet.enabled', 'landmarks.enabled', 'faces.enabled', 'musicnn.enabled', 'movinet.enabled', 'node_binary', 'ffmpeg_binary', 'faces.status', 'imagenet.status', 'landmarks.status', 'movinet.status', 'musicnn.status', 'faces.lastFile', 'imagenet.lastFile', 'landmarks.lastFile', 'movinet.lastFile', 'musicnn.lastFile', 'faces.batchSize', 'imagenet.batchSize', 'landmarks.batchSize', 'movinet.batchSize', 'musicnn.batchSize', 'clusterFaces.status', 'clusterFaces.lastRun', 'nice_binary', 'nice_value', 'concurrency.enabled', 'clusterFaces.concurrency', 'taskprocessing.enabled']
+const SETTINGS = ['tensorflow.cores', 'tensorflow.gpu', 'tensorflow.purejs', 'imagenet.enabled', 'landmarks.enabled', 'faces.enabled', 'musicnn.enabled', 'movinet.enabled', 'node_binary', 'ffmpeg_binary', 'faces.status', 'imagenet.status', 'landmarks.status', 'movinet.status', 'musicnn.status', 'faces.lastFile', 'imagenet.lastFile', 'landmarks.lastFile', 'movinet.lastFile', 'musicnn.lastFile', 'faces.batchSize', 'imagenet.batchSize', 'landmarks.batchSize', 'movinet.batchSize', 'musicnn.batchSize', 'clusterFaces.status', 'clusterFaces.lastRun', 'nice_binary', 'nice_value', 'concurrency.enabled', 'clusterFaces.concurrency', 'taskprocessing.enabled', 'classifier.intervalSeconds']
 
 const BOOLEAN_SETTINGS = ['tensorflow.gpu', 'tensorflow.purejs', 'imagenet.enabled', 'landmarks.enabled', 'faces.enabled', 'musicnn.enabled', 'movinet.enabled', 'faces.status', 'imagenet.status', 'landmarks.status', 'movinet.status', 'musicnn.status', 'faces.lastFile', 'imagenet.lastFile', 'landmarks.lastFile', 'movinet.lastFile', 'musicnn.lastFile', 'clusterFaces.status', 'concurrency.enabled', 'taskprocessing.enabled']
 
