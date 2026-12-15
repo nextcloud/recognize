@@ -196,20 +196,28 @@ final class QueueMapper extends QBMapper {
 	public function insertIntoQueueBatch(string $model, array $files) : void {
 		// Chunk rows to stay well below SQLite's bound-parameter limit
 		// (4 parameters per row).
+		// The query builder's values() only supports a single row per
+		// INSERT on the DBAL version Nextcloud ships, so build one
+		// multi-row statement per chunk and bind it through prepare().
+		// (*PREFIX* is replaced by the connection, as for raw queries
+		// elsewhere in Nextcloud core.)
 		foreach (array_chunk($files, 100) as $chunk) {
-			$qb = $this->db->getQueryBuilder();
-			$qb->insert($this->getQueueTable($model));
-			foreach ($chunk as $file) {
-				// Named parameters: positional placeholders do not line up
-				// across multiple values() rows of one INSERT statement.
-				$qb->values([
-					'file_id' => $qb->createNamedParameter($file->getFileId(), IQueryBuilder::PARAM_INT),
-					'storage_id' => $qb->createNamedParameter($file->getStorageId(), IQueryBuilder::PARAM_INT),
-					'root_id' => $qb->createNamedParameter($file->getRootId(), IQueryBuilder::PARAM_INT),
-					'update' => $qb->createNamedParameter($file->getUpdate(), IQueryBuilder::PARAM_BOOL)
-				]);
+			$rows = [];
+			$values = [];
+			foreach ($chunk as $i => $file) {
+				$rows[] = "(:qf$i, :qs$i, :qr$i, :qu$i)";
+				$values["qf$i"] = [$file->getFileId(), IQueryBuilder::PARAM_INT];
+				$values["qs$i"] = [$file->getStorageId(), IQueryBuilder::PARAM_INT];
+				$values["qr$i"] = [$file->getRootId(), IQueryBuilder::PARAM_INT];
+				$values["qu$i"] = [$file->getUpdate(), IQueryBuilder::PARAM_BOOL];
 			}
-			$qb->executeStatement();
+			$statement = $this->db->prepare(
+				'INSERT INTO `*PREFIX*' . $this->getQueueTable($model) . '` (`file_id`, `storage_id`, `root_id`, `update`) VALUES ' . implode(', ', $rows)
+			);
+			foreach ($values as $name => [$value, $type]) {
+				$statement->bindValue(':' . $name, $value, $type);
+			}
+			$statement->execute()->closeCursor();
 		}
 	}
 
