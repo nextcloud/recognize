@@ -56,8 +56,8 @@ final class MrdBallTree extends BallTree {
 	}
 
 	/**
-	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique $queryNode
-	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique $referenceNode
+	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique|null $queryNode
+	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique|null $referenceNode
 	 * @return float
 	 */
 	public function nodeDistance($queryNode, $referenceNode): float {
