@@ -203,19 +203,17 @@ final class QueueMapper extends QBMapper {
 		// elsewhere in Nextcloud core.)
 		foreach (array_chunk($files, 100) as $chunk) {
 			$rows = [];
-			$values = [];
 			foreach ($chunk as $i => $file) {
 				$rows[] = "(:qf$i, :qs$i, :qr$i, :qu$i)";
-				$values["qf$i"] = [$file->getFileId(), IQueryBuilder::PARAM_INT];
-				$values["qs$i"] = [$file->getStorageId(), IQueryBuilder::PARAM_INT];
-				$values["qr$i"] = [$file->getRootId(), IQueryBuilder::PARAM_INT];
-				$values["qu$i"] = [$file->getUpdate(), IQueryBuilder::PARAM_BOOL];
 			}
 			$statement = $this->db->prepare(
 				'INSERT INTO `*PREFIX*' . $this->getQueueTable($model) . '` (`file_id`, `storage_id`, `root_id`, `update`) VALUES ' . implode(', ', $rows)
 			);
-			foreach ($values as $name => [$value, $type]) {
-				$statement->bindValue(':' . $name, $value, $type);
+			foreach ($chunk as $i => $file) {
+				$statement->bindValue(":qf$i", $file->getFileId(), IQueryBuilder::PARAM_INT);
+				$statement->bindValue(":qs$i", $file->getStorageId(), IQueryBuilder::PARAM_INT);
+				$statement->bindValue(":qr$i", $file->getRootId(), IQueryBuilder::PARAM_INT);
+				$statement->bindValue(":qu$i", $file->getUpdate(), \PDO::PARAM_BOOL);
 			}
 			$statement->execute()->closeCursor();
 		}
