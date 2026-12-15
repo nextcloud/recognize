@@ -23,6 +23,7 @@ use OCP\AppFramework\Db\Entity;
 final class FaceCluster extends Entity {
 	protected $title;
 	protected $userId;
+	/** @var int|null */
 	protected $previewDetectionId;
 
 	/**
