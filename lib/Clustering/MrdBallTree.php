@@ -357,7 +357,7 @@ final class MrdBallTree extends BallTree {
 				$neighbors = $this->coreNeighborDistances[$label] ?? [];
 				// max(), not end(): with fewer neighbors than the sample size the
 				// list was never sorted, so end() would be an arbitrary neighbor.
-				$this->coreDistances[$label] = $neighbors === [] ? INF : (float) max($neighbors);
+				$this->coreDistances[$label] = $neighbors === [] ? INF : max($neighbors);
 			}
 		}
 
@@ -439,7 +439,7 @@ final class MrdBallTree extends BallTree {
 		if (!isset($this->coreDistances[$label])) {
 			[$labels, $distances] = $this->getCoreNeighbors($label);
 			// max(), not end(): below the sample size the distances are unsorted.
-			$this->coreDistances[$label] = $distances === [] ? INF : (float) max($distances);
+			$this->coreDistances[$label] = $distances === [] ? INF : max($distances);
 		}
 
 		return $this->coreDistances[$label];

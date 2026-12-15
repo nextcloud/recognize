@@ -92,9 +92,6 @@
     </UndefinedInterfaceMethod>
   </file>
   <file src="lib/Clustering/DualTreeClique.php">
-    <ArgumentTypeCoercion>
-      <code><![CDATA[$distances]]></code>
-    </ArgumentTypeCoercion>
     <MixedArgument>
       <code><![CDATA[$values]]></code>
       <code><![CDATA[$values]]></code>
@@ -136,7 +133,6 @@
       <code><![CDATA[$b_vector]]></code>
     </ArgumentTypeCoercion>
     <FalsableReturnStatement>
-      <code><![CDATA[$this->coreDistances[$label]]]></code>
       <code><![CDATA[$this->coreDistances[$queryLabel] ?? INF]]></code>
     </FalsableReturnStatement>
     <InvalidNullableReturnType>
