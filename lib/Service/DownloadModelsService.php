@@ -48,7 +48,7 @@ final class DownloadModelsService {
 			$log('Downloading models archive from ' . $archiveUrl);
 			$log('Saving archive to ' . $archivePath);
 			$timeout = $this->isCLI ? 0 : 480;
-			$this->clientService->newClient()->get($archiveUrl, ['sink' => $archivePath, 'timeout' => $timeout]);
+			$this->clientService->newClient()->get($archiveUrl, ['sink' => $archivePath, 'timeout' => $timeout, 'progress' => self::createDownloadProgressLogger($log)]);
 			$log('Extracting models to ' . $tmpPath);
 			$tarManager = new TAR($archivePath);
 			$tarFiles = $tarManager->getFiles();
@@ -57,6 +57,7 @@ final class DownloadModelsService {
 			$modelFiles = array_values(array_filter($tarFiles, function ($path) use ($modelFolder) {
 				return strpos($path, $modelFolder . '/') === 0 || strpos($path, $modelFolder) === 0;
 			}));
+			$log('Extracting ' . count($modelFiles) . ' files from the models archive');
 			if (!$tarManager->extractList($modelFiles, $tmpPath, $modelFolder . '/')) {
 				throw new \Exception('Failed to extract the models archive');
 			}
@@ -75,6 +76,32 @@ final class DownloadModelsService {
 				unlink($archivePath);
 			}
 		}
+	}
+
+	/**
+	 * Build the Guzzle `progress` callback for the archive download (#617).
+	 * The callback is invoked very frequently by the HTTP client, so it is
+	 * throttled: with a known total size it logs once per percent, with an
+	 * unknown total (0, e.g. without a Content-Length) once per 10 MB.
+	 *
+	 * @param callable(string): void $log
+	 * @return \Closure(int, int): void
+	 */
+	public static function createDownloadProgressLogger(callable $log): \Closure {
+		$lastPercent = -1;
+		$lastLoggedBytes = 0;
+		return static function (int $downloadTotal, int $downloaded) use ($log, &$lastPercent, &$lastLoggedBytes): void {
+			if ($downloadTotal > 0) {
+				$percent = min(100, intdiv($downloaded * 100, $downloadTotal));
+				if ($percent !== $lastPercent) {
+					$lastPercent = $percent;
+					$log('Downloading models archive... ' . $percent . '%');
+				}
+			} elseif ($downloaded - $lastLoggedBytes >= 10 * 1024 * 1024) {
+				$lastLoggedBytes = $downloaded;
+				$log('Downloading models archive... ' . number_format($downloaded / 1048576, 1) . ' MB downloaded');
+			}
+		};
 	}
 
 	private function removeDirectory(string $path): void {
