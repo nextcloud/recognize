@@ -153,6 +153,126 @@ final class FaceMapperAuditTest extends TestCase {
 		$this->assertSame(-1, $found[0]->getClusterId());
 	}
 
+	public function testFindByClusterIdPaginated(): void {
+		$ids = [];
+		for ($i = 0; $i < 5; $i++) {
+			$ids[] = $this->createDetection('user1', 11 + $i, 7)->getId();
+		}
+		$this->createDetection('user1', 99, 8);
+
+		$page1 = $this->detectionMapper->findByClusterIdPaginated(7, 0, 2);
+		$this->assertSame([$ids[0], $ids[1]], array_map(static fn (FaceDetection $d): ?int => $d->getId(), $page1));
+
+		$page2 = $this->detectionMapper->findByClusterIdPaginated(7, $ids[1], 2);
+		$this->assertSame([$ids[2], $ids[3]], array_map(static fn (FaceDetection $d): ?int => $d->getId(), $page2));
+
+		$page3 = $this->detectionMapper->findByClusterIdPaginated(7, $ids[3], 2);
+		$this->assertSame([$ids[4]], array_map(static fn (FaceDetection $d): ?int => $d->getId(), $page3));
+
+		$this->assertSame([], $this->detectionMapper->findByClusterIdPaginated(7, $ids[4], 2));
+	}
+
+	public function testFindByClusterIdPaginatedClampsLimit(): void {
+		for ($i = 0; $i < 3; $i++) {
+			$this->createDetection('user1', 21 + $i, 7);
+		}
+
+		// Limit 0 is clamped to 1, huge limits return everything that exists.
+		$this->assertCount(1, $this->detectionMapper->findByClusterIdPaginated(7, 0, 0));
+		$this->assertCount(3, $this->detectionMapper->findByClusterIdPaginated(7, 0, 5000));
+	}
+
+	public function testFindByUserIdPaginated(): void {
+		$clusterIds = [];
+		for ($i = 0; $i < 3; $i++) {
+			$cluster = new FaceCluster();
+			$cluster->setUserId('user1');
+			$cluster->setTitle('');
+			$this->clusterMapper->insert($cluster);
+			$clusterIds[] = $cluster->getId();
+			$this->createDetection('user1', 31 + $i, $cluster->getId());
+		}
+		// A cluster of another user and an empty cluster must not appear.
+		$otherCluster = new FaceCluster();
+		$otherCluster->setUserId('user2');
+		$otherCluster->setTitle('');
+		$this->clusterMapper->insert($otherCluster);
+		$this->createDetection('user2', 39, $otherCluster->getId());
+		$emptyCluster = new FaceCluster();
+		$emptyCluster->setUserId('user1');
+		$emptyCluster->setTitle('');
+		$this->clusterMapper->insert($emptyCluster);
+
+		$page1 = $this->clusterMapper->findByUserIdPaginated('user1', 0, 2);
+		$this->assertSame([$clusterIds[0], $clusterIds[1]], array_map(static fn (FaceCluster $c): ?int => $c->getId(), $page1));
+
+		$page2 = $this->clusterMapper->findByUserIdPaginated('user1', $clusterIds[1], 2);
+		$this->assertSame([$clusterIds[2]], array_map(static fn (FaceCluster $c): ?int => $c->getId(), $page2));
+
+		$this->assertSame([], $this->clusterMapper->findByUserIdPaginated('user1', $clusterIds[2], 2));
+	}
+
+	public function testFindFileIdsByClusterId(): void {
+		$this->createDetection('user1', 42, 7);
+		$this->createDetection('user1', 42, 7);
+		$this->createDetection('user1', 43, 8);
+
+		// One entry per detection, duplicates included (counting semantics).
+		$this->assertEqualsCanonicalizing([42, 42], $this->detectionMapper->findFileIdsByClusterId(7));
+		$this->assertSame([], $this->detectionMapper->findFileIdsByClusterId(999));
+	}
+
+	public function testFindRejectedFileIdsByUserId(): void {
+		$this->createDetection('user1', 1, -1);
+		$this->createDetection('user1', 2, 7);
+		$this->createDetection('user2', 3, -1);
+
+		$this->assertSame([1], $this->detectionMapper->findRejectedFileIdsByUserId('user1'));
+	}
+
+	public function testFindDetectionForPreviewImageIsMemoizedAndLight(): void {
+		$small = $this->createDetection('user1', 1, 7);
+		$small->setX(0.3);
+		$small->setY(0.3);
+		$small->setWidth(0.2);
+		$small->setHeight(0.2);
+		$this->detectionMapper->update($small);
+		$bigInvalid = $this->createDetection('user1', 2, 7);
+		$bigInvalid->setX(0.5);
+		$bigInvalid->setY(0.5);
+		$bigInvalid->setWidth(0.8);
+		$bigInvalid->setHeight(0.8);
+		$this->detectionMapper->update($bigInvalid);
+
+		$first = $this->detectionMapper->findDetectionForPreviewImageByClusterId(7);
+		// The fully-inside detection wins over the larger clipped one.
+		$this->assertSame(1, $first->getFileId());
+		// Memoized per mapper instance: no second query, same object.
+		$this->assertSame($first, $this->detectionMapper->findDetectionForPreviewImageByClusterId(7));
+		// The vector column is not loaded for previews.
+		$vector = new \ReflectionProperty(FaceDetection::class, 'faceVector');
+		$vector->setAccessible(true);
+		$this->assertNull($vector->getValue($first));
+	}
+
+	public function testFindDetectionForPreviewImageFallsBackToLargest(): void {
+		$small = $this->createDetection('user1', 1, 9);
+		$small->setX(0.5);
+		$small->setY(0.5);
+		$small->setWidth(0.8);
+		$small->setHeight(0.8);
+		$this->detectionMapper->update($small);
+		$big = $this->createDetection('user1', 2, 9);
+		$big->setX(0.9);
+		$big->setY(0.9);
+		$big->setWidth(0.9);
+		$big->setHeight(0.9);
+		$this->detectionMapper->update($big);
+
+		// No detection fits fully into the photo: largest face wins.
+		$this->assertSame(2, $this->detectionMapper->findDetectionForPreviewImageByClusterId(9)->getFileId());
+	}
+
 	public function testDeleteAllDetectionsWithoutDetectionsIsNotLogged(): void {
 		$this->eventDispatcher->expects($this->never())->method('dispatchTyped');
 

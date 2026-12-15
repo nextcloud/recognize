@@ -54,6 +54,29 @@ final class FaceClusterMapper extends QBMapper {
 		return $this->findEntities($qb);
 	}
 
+	/**
+	 * Cursor-paginated variant of findByUserId(), ordered by cluster id.
+	 * Like findByUserId() it only returns clusters that have detections.
+	 * The limit is clamped so interactive callers cannot request unbounded
+	 * result sets.
+	 *
+	 * @param int $afterId Only clusters with a larger id are returned (0 = from the start)
+	 * @throws \OCP\DB\Exception
+	 * @return list<\OCA\Recognize\Db\FaceCluster>
+	 */
+	public function findByUserIdPaginated(string $userId, int $afterId = 0, int $limit = 100): array {
+		$qb = $this->db->getQueryBuilder();
+		$columns = array_map(fn ($c) => 'fc.'.$c, FaceCluster::$columns);
+		$qb->selectDistinct($columns)
+			->from('recognize_face_clusters', 'fc')
+			->innerJoin('fc', 'recognize_face_detections', 'fd', 'fc.id = fd.cluster_id')
+			->where($qb->expr()->eq('fc.user_id', $qb->createPositionalParameter($userId)))
+			->andWhere($qb->expr()->gt('fc.id', $qb->createPositionalParameter($afterId, IQueryBuilder::PARAM_INT)))
+			->orderBy('fc.id', 'ASC')
+			->setMaxResults(max(1, min(1000, $limit)));
+		return $this->findEntities($qb);
+	}
+
 
 	/**
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException

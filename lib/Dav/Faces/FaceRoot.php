@@ -36,6 +36,7 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	 * @var \OCA\Recognize\Dav\Faces\FacePhoto[]
 	 */
 	private array $children = [];
+	private ?string $previewImage = null;
 
 	public function __construct(FaceClusterMapper $clusterMapper, FaceCluster $cluster, IUser $user, FaceDetectionMapper $detectionMapper, IRootFolder $rootFolder, ITagManager $tagManager, IPreview $previewManager) {
 		$this->clusterMapper = $clusterMapper;
@@ -173,11 +174,44 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		return 0;
 	}
 
+	/**
+	 * Number of children as getChildren() would return them, without
+	 * building the FacePhoto objects: one light file-id query plus one
+	 * permission-checked node lookup per distinct file (through the user
+	 * folder, exactly like getChildren()).
+	 *
+	 * @throws \OCP\DB\Exception
+	 * @throws \OCP\Files\NotPermittedException
+	 */
+	public function getChildCount(): int {
+		$fileIds = $this->detectionMapper->findFileIdsByClusterId($this->cluster->getId());
+		if ($fileIds === []) {
+			return 0;
+		}
+		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
+		$accessible = [];
+		foreach (array_unique($fileIds) as $fileId) {
+			if ($userFolder->getFirstNodeById($fileId) !== null) {
+				$accessible[$fileId] = true;
+			}
+		}
+		$count = 0;
+		foreach ($fileIds as $fileId) {
+			if (isset($accessible[$fileId])) {
+				$count++;
+			}
+		}
+		return $count;
+	}
+
 	public function getPreviewImage() : string {
-		$detection = $this->detectionMapper->findDetectionForPreviewImageByClusterId($this->cluster->getId());
-		return json_encode([
-			'fileid' => $detection->getFileId(),
-			'detection' => $detection->toArray()
-		], \JSON_THROW_ON_ERROR);
+		if ($this->previewImage === null) {
+			$detection = $this->detectionMapper->findDetectionForPreviewImageByClusterId($this->cluster->getId());
+			$this->previewImage = json_encode([
+				'fileid' => $detection->getFileId(),
+				'detection' => $detection->toArray()
+			], \JSON_THROW_ON_ERROR);
+		}
+		return $this->previewImage;
 	}
 }

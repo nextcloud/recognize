@@ -172,7 +172,8 @@ final class PropFindPlugin extends ServerPlugin {
 		}
 
 		if ($node instanceof FaceRoot || $node instanceof UnassignedFacesHome) {
-			$propFind->handle(self::NBITEMS_PROPERTYNAME, fn () => count($node->getChildren()));
+			// Permission-checked count without building all child nodes.
+			$propFind->handle(self::NBITEMS_PROPERTYNAME, fn () => $node->getChildCount());
 		}
 
 		if ($node instanceof FaceRoot) {

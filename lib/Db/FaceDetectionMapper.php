@@ -28,6 +28,8 @@ final class FaceDetectionMapper extends QBMapper {
 	private IConfig $config;
 	private SettingsService $settingsService;
 	private IEventDispatcher $eventDispatcher;
+	/** @var array<int, FaceDetection> */
+	private array $previewDetectionsByCluster = [];
 
 	public function __construct(IDBConnection $db, IConfig $config, SettingsService $settingsService, IEventDispatcher $eventDispatcher) {
 		parent::__construct($db, 'recognize_face_detections', FaceDetection::class);
@@ -424,9 +426,25 @@ final class FaceDetectionMapper extends QBMapper {
 		$qb->executeStatement();
 	}
 
+	/**
+	 * The best detection for a person's preview image: largest face that
+	 * fits fully into the photo, falling back to the largest face overall.
+	 *
+	 * The result is memoized per mapper instance (per request): a person's
+	 * overview asks for every cluster's preview, and repeated propfinds in
+	 * the same request must not re-run the query. The face vector is not
+	 * loaded; callers only need geometry and ids.
+	 *
+	 * @throws \OCP\DB\Exception
+	 */
 	public function findDetectionForPreviewImageByClusterId(int $clusterId) : FaceDetection {
+		if (isset($this->previewDetectionsByCluster[$clusterId])) {
+			return $this->previewDetectionsByCluster[$clusterId];
+		}
+
+		$columns = array_map(fn ($col) => 'd.'.$col, array_values(array_diff(FaceDetection::$columns, ['face_vector'])));
 		$qb = $this->db->getQueryBuilder();
-		$qb->select(array_map(fn ($col) => 'd.'.$col, FaceDetection::$columns))
+		$qb->select($columns)
 			->from('recognize_face_detections', 'd')
 			->where($qb->expr()->eq('d.cluster_id', $qb->createPositionalParameter($clusterId)))
 			->andWhere($qb->expr()->gt($qb->createFunction('d.x - d.width * 0.5'), $qb->createFunction('0')))
@@ -438,18 +456,82 @@ final class FaceDetectionMapper extends QBMapper {
 			->addOrderBy('d.width', 'DESC')
 			->setMaxResults(1);
 		try {
-			return $this->findEntity($qb);
+			$detection = $this->findEntity($qb);
 		} catch (DoesNotExistException $e) {
 			$qb = $this->db->getQueryBuilder();
-			$qb->select(array_map(fn ($col) => 'd.'.$col, FaceDetection::$columns))
+			$qb->select($columns)
 				->from('recognize_face_detections', 'd')
 				->where($qb->expr()->eq('d.cluster_id', $qb->createPositionalParameter($clusterId)))
 				->groupBy('d.id')
 				->addOrderBy('d.height', 'DESC')
 				->addOrderBy('d.width', 'DESC')
 				->setMaxResults(1);
-			return $this->findEntity($qb);
+			$detection = $this->findEntity($qb);
 		}
+
+		$this->previewDetectionsByCluster[$clusterId] = $detection;
+		return $detection;
+	}
+
+	/**
+	 * Cursor-paginated detections of a cluster, ordered by id. For API
+	 * consumers that must not materialize a whole person at once; the DAV
+	 * collections keep enumerating all members (SabreDAV contract) through
+	 * findByClusterIdWithoutFaceVector(). Like that method, the face vector
+	 * is not loaded. The limit is clamped so interactive callers cannot
+	 * request unbounded result sets.
+	 *
+	 * @param int $afterId Only detections with a larger id are returned (0 = from the start)
+	 * @return list<\OCA\Recognize\Db\FaceDetection>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findByClusterIdPaginated(int $clusterId, int $afterId = 0, int $limit = 100) : array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(array_values(array_diff(FaceDetection::$columns, ['face_vector'])))
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('cluster_id', $qb->createPositionalParameter($clusterId)))
+			->andWhere($qb->expr()->gt('id', $qb->createPositionalParameter($afterId, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC')
+			->setMaxResults(max(1, min(1000, $limit)));
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * File ids of all detections of a cluster, one entry per detection.
+	 * For permission-checked counting without loading entities.
+	 *
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findFileIdsByClusterId(int $clusterId) : array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('file_id')
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('cluster_id', $qb->createPositionalParameter($clusterId)));
+		$result = $qb->executeQuery();
+		/** @var list<int|string> $fileIds */
+		$fileIds = $result->fetchAll(\PDO::FETCH_COLUMN);
+		$result->closeCursor();
+		return array_map('intval', $fileIds);
+	}
+
+	/**
+	 * File ids of all rejected detections of a user, one entry per detection.
+	 *
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findRejectedFileIdsByUserId(string $userId) : array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('file_id')
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId)))
+			->andWhere($qb->expr()->eq('cluster_id', $qb->createPositionalParameter(-1)));
+		$result = $qb->executeQuery();
+		/** @var list<int|string> $fileIds */
+		$fileIds = $result->fetchAll(\PDO::FETCH_COLUMN);
+		$result->closeCursor();
+		return array_map('intval', $fileIds);
 	}
 
 	public function countUnclustered(): int {
