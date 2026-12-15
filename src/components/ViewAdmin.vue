@@ -39,6 +39,12 @@
 			<NcNoteCard v-if="cron !== undefined && cron !== 'cron'" type="error">
 				{{ t('recognize', 'Background Jobs are not executed via cron. Recognize requires background jobs to be executed via cron.') }}
 			</NcNoteCard>
+			<NcNoteCard v-if="maintenanceWindowStart !== null && maintenanceWindowStart <= 23" type="warning">
+				{{ t('recognize', 'Your instance has a maintenance window (maintenance_window_start) configured: time-insensitive background jobs, including Recognize classification, only run between {start}:00 and {end}:00 UTC. Queued files may therefore wait until this window.', { start: maintenanceWindowStart, end: (maintenanceWindowStart + 4) % 24 }) }}
+			</NcNoteCard>
+			<NcNoteCard v-else-if="maintenanceWindowStart !== null" type="info">
+				{{ t('recognize', 'No maintenance window is configured: Recognize background jobs can run at any time, including during main usage hours.') }}
+			</NcNoteCard>
 			<template v-if="readyToClassify">
 				<template v-if="settings['faces.enabled'] || settings['imagenet.enabled'] || settings['musicnn.enabled'] || settings['movinet.enabled']">
 					<NcNoteCard show-alert type="success">
@@ -561,6 +567,7 @@ export default {
 			tagsEnabled: null,
 			recognizeBackendInstalled: false,
 			faceEmbeddingDimensions: null,
+			maintenanceWindowStart: null,
 		}
 	},
 
@@ -610,6 +617,7 @@ export default {
 		this.tagsEnabled = loadState('recognize', 'tagsEnabled')
 		this.recognizeBackendInstalled = loadState('recognize', 'recognizeBackendInstalled', false)
 		this.faceEmbeddingDimensions = loadState('recognize', 'faceEmbeddingDimensions', null)
+		this.maintenanceWindowStart = loadState('recognize', 'maintenanceWindowStart', 100)
 		this.getCount()
 		this.getAVX()
 		this.getPlatform()
