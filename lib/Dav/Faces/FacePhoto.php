@@ -11,6 +11,7 @@ use \OCA\Recognize\Vendor\Rubix\ML\Kernels\Distance\Euclidean;
 use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCA\Recognize\Service\FaceClusterAnalyzer;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\IPreview;
@@ -29,12 +30,15 @@ class FacePhoto implements IFile {
 	private ITagManager $tagManager;
 	private IPreview $preview;
 
-	public function __construct(FaceDetectionMapper $detectionMapper, FaceDetection $faceDetection, Folder $userFolder, ITagManager $tagManager, IPreview $preview) {
+	public function __construct(FaceDetectionMapper $detectionMapper, FaceDetection $faceDetection, Folder $userFolder, ITagManager $tagManager, IPreview $preview, ?File $file = null) {
 		$this->detectionMapper = $detectionMapper;
 		$this->faceDetection = $faceDetection;
 		$this->userFolder = $userFolder;
 		$this->tagManager = $tagManager;
 		$this->preview = $preview;
+		// Pre-resolved by the listing code, so getFile() does not have to
+		// look the node up a second time.
+		$this->file = $file;
 	}
 
 	#[Override]
@@ -46,8 +50,18 @@ class FacePhoto implements IFile {
 
 	#[Override]
 	public function delete(): void {
-		$detections = $this->detectionMapper->findByClusterId($this->faceDetection->getClusterId());
-		if (count($detections) > 1) {
+		// Listing entities may not carry the face vector; reload the full
+		// detection before computing with it and updating it, so the vector
+		// is never overwritten with null. This is a write path, so the
+		// extra primary-key lookup does not affect listing performance.
+		try {
+			$this->faceDetection = $this->detectionMapper->find($this->faceDetection->getId());
+		} catch (DoesNotExistException $e) {
+			throw new NotFound('Face detection not found');
+		}
+		$clusterId = $this->faceDetection->getClusterId();
+		if ($clusterId !== null && $this->detectionMapper->countByClusterId($clusterId) > 1) {
+			$detections = $this->detectionMapper->findByClusterId($clusterId);
 			$centroid = FaceClusterAnalyzer::calculateCentroidOfDetections($detections);
 			$distance = new Euclidean();
 			$distanceValue = $distance->compute($centroid, $this->faceDetection->getVector());
