@@ -26,10 +26,12 @@ class RemoveDuplicateFaceDetectionsTest extends TestCase {
 		for ($k = 0; $k < 10; $k++) {
 			for ($j = 0; $j < 10; $j++) {
 				$user = 'user' . $k;
-				$x = rand(0, 100) / 100;
+				// Keep the duplicated face in the left half of the image (x + width <= 0.5),
+				// so that it never overlaps with the distinct faces below
+				$x = rand(0, 40) / 100;
 				$y = rand(0, 100) / 100;
-				$height = rand(0, 100) / 100;
-				$width = rand(0, 100) / 100;
+				$height = rand(1, 100) / 100;
+				$width = rand(1, 10) / 100;
 				for ($i = 0; $i < 10; $i++) {
 					$face = new \OCA\Recognize\Db\FaceDetection();
 					$face->setUserId($user);
@@ -44,10 +46,12 @@ class RemoveDuplicateFaceDetectionsTest extends TestCase {
 				}
 				$face2 = new \OCA\Recognize\Db\FaceDetection();
 				$face2->setUserId($user);
-				$face2->setX(rand(0, 100) / 100);
+				// Several of these distinct faces end up in the same file (file_id = k * j),
+				// so give each one its own, non-overlapping column in the right half of the image
+				$face2->setX(0.5 + $j * 0.05);
 				$face2->setY(rand(0, 100) / 100);
-				$face2->setHeight(rand(0, 100) / 100);
-				$face2->setWidth(rand(0, 100) / 100);
+				$face2->setHeight(rand(1, 100) / 100);
+				$face2->setWidth(0.04);
 				$face2->setFileId($k * $j);
 				$face2->setThreshold(0.5);
 				$face2->setVector([1, 2, 3, 4, 5, 6, 7, 8, 9, 0]);
