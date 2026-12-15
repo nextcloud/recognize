@@ -443,6 +443,9 @@ final class FaceDetectionMapper extends QBMapper {
 		}
 
 		$columns = array_map(fn ($col) => 'd.'.$col, array_values(array_diff(FaceDetection::$columns, ['face_vector'])));
+		// No GROUP BY: grouping by the primary key was a no-op and breaks
+		// on MariaDB/MySQL with ONLY_FULL_GROUP_BY when not every column
+		// is functionally dependent on it.
 		$qb = $this->db->getQueryBuilder();
 		$qb->select($columns)
 			->from('recognize_face_detections', 'd')
@@ -451,7 +454,6 @@ final class FaceDetectionMapper extends QBMapper {
 			->andWhere($qb->expr()->gt($qb->createFunction('d.y - d.height * 0.5'), $qb->createFunction('0')))
 			->andWhere($qb->expr()->gt($qb->createFunction('1 - (d.x + d.width) - d.width * 0.5'), $qb->createFunction('0')))
 			->andWhere($qb->expr()->gt($qb->createFunction('1 - (d.y + d.height) - d.height * 0.5'), $qb->createFunction('0')))
-			->groupBy('d.id')
 			->addOrderBy('d.height', 'DESC')
 			->addOrderBy('d.width', 'DESC')
 			->setMaxResults(1);
@@ -462,7 +464,6 @@ final class FaceDetectionMapper extends QBMapper {
 			$qb->select($columns)
 				->from('recognize_face_detections', 'd')
 				->where($qb->expr()->eq('d.cluster_id', $qb->createPositionalParameter($clusterId)))
-				->groupBy('d.id')
 				->addOrderBy('d.height', 'DESC')
 				->addOrderBy('d.width', 'DESC')
 				->setMaxResults(1);
