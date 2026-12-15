@@ -418,15 +418,19 @@ abstract class Classifier {
 			return false;
 		}
 
-		if (in_array($imageType, self::imageTypeConstants(['IMAGETYPE_JPEG', 'IMAGETYPE_PNG', 'IMAGETYPE_GIF']), true)) {
+		// The IMAGETYPE_* constants are provided by ext/standard and are
+		// available in every normal PHP build; only the functions using
+		// them (exif_imagetype, gd_info, imagecreatefromstring) need the
+		// function_exists guards above and in gdSupports().
+		if (in_array($imageType, [\IMAGETYPE_JPEG, \IMAGETYPE_PNG, \IMAGETYPE_GIF], true)) {
 			return true;
 		}
 
-		if (in_array($imageType, self::imageTypeConstants(['IMAGETYPE_BMP']), true)) {
+		if ($imageType === \IMAGETYPE_BMP) {
 			return self::gdSupports('BMP Support');
 		}
 
-		if (in_array($imageType, self::imageTypeConstants(['IMAGETYPE_WEBP']), true)) {
+		if ($imageType === \IMAGETYPE_WEBP) {
 			return self::gdSupports('WebP Support');
 		}
 
@@ -439,24 +443,7 @@ abstract class Classifier {
 	 * when GD cannot convert them.
 	 */
 	private static function nodeCanDecodeImageType(int $imageType): bool {
-		return in_array($imageType, self::imageTypeConstants(['IMAGETYPE_JPEG', 'IMAGETYPE_PNG', 'IMAGETYPE_GIF', 'IMAGETYPE_BMP', 'IMAGETYPE_WEBP']), true);
-	}
-
-	/**
-	 * @param list<string> $names IMAGETYPE_* constant names
-	 * @return list<int>
-	 */
-	private static function imageTypeConstants(array $names): array {
-		$values = [];
-		foreach ($names as $name) {
-			if (defined($name)) {
-				$value = constant($name);
-				if (is_int($value)) {
-					$values[] = $value;
-				}
-			}
-		}
-		return $values;
+		return in_array($imageType, [\IMAGETYPE_JPEG, \IMAGETYPE_PNG, \IMAGETYPE_GIF, \IMAGETYPE_BMP, \IMAGETYPE_WEBP], true);
 	}
 
 	private static function gdSupports(string $flag): bool {
