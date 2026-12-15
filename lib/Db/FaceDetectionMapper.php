@@ -121,6 +121,40 @@ final class FaceDetectionMapper extends QBMapper {
 	}
 
 	/**
+	 * Like findByClusterId(), but without the face vector column. For DAV
+	 * listings, where only ids and geometry are needed; the vector is by far
+	 * the largest column. Callers must reload the full detection (find())
+	 * before computing with the vector or updating the entity, whose
+	 * vector would otherwise be overwritten with null.
+	 *
+	 * @param int $clusterId
+	 * @return list<\OCA\Recognize\Db\FaceDetection>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findByClusterIdWithoutFaceVector(int $clusterId) : array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(array_values(array_diff(FaceDetection::$columns, ['face_vector'])))
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('cluster_id', $qb->createPositionalParameter($clusterId)));
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @throws \OCP\DB\Exception
+	 */
+	public function countByClusterId(int $clusterId): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('id'))
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('cluster_id', $qb->createPositionalParameter($clusterId)));
+		$result = $qb->executeQuery();
+		/** @var int|string $count */
+		$count = $result->fetch(\PDO::FETCH_COLUMN);
+		$result->closeCursor();
+		return (int) $count;
+	}
+
+	/**
 	 * @throws \OCP\DB\Exception
 	 * @return list<\OCA\Recognize\Db\FaceDetection>
 	 */
@@ -306,6 +340,23 @@ final class FaceDetectionMapper extends QBMapper {
 	public function findRejectedByUserId(string $userId) : array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(FaceDetection::$columns)
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId)))
+			->andWhere($qb->expr()->eq('cluster_id', $qb->createPositionalParameter(-1)));
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Like findRejectedByUserId(), but without the face vector column.
+	 * For DAV listings; see findByClusterIdWithoutFaceVector().
+	 *
+	 * @param string $userId
+	 * @return \OCA\Recognize\Db\FaceDetection[]
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findRejectedByUserIdWithoutFaceVector(string $userId) : array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(array_values(array_diff(FaceDetection::$columns, ['face_vector'])))
 			->from('recognize_face_detections')
 			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId)))
 			->andWhere($qb->expr()->eq('cluster_id', $qb->createPositionalParameter(-1)));
