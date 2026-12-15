@@ -93,7 +93,6 @@ final class DownloadModelsService {
 		// Guzzle invokes this with (total, downloaded, uploadTotal, uploadSoFar)
 		// as floats from cURL; accept that shape and normalize to ints.
 		return static function (int|float $downloadTotal, int|float $downloaded, mixed ...$rest) use ($log, &$lastPercent, &$lastLoggedBytes): void {
-			unset($rest);
 			$downloadTotal = (int) $downloadTotal;
 			$downloaded = (int) $downloaded;
 			if ($downloadTotal > 0) {
