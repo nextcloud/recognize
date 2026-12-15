@@ -15,7 +15,8 @@
 # (select-contact-photos.js takes care of both).
 #
 # check scores every contact against the clusters:
-#   linkable   some cluster holds mostly photos of the contact's identity
+#   linkable   some cluster holds mostly photos of the contact's identity, and a usable face
+#              was found in the contact photo (face detection is scored elsewhere)
 #   correct    the contact is linked to such a cluster
 #   wrong      the contact is linked to a cluster that holds mostly photos of others
 # and fails when
@@ -49,6 +50,13 @@ setup() {
 	local photo_dir=$1
 	# The default address book may already exist, as it is created on the first login
 	./occ dav:create-addressbook "$USER_ID" "$ADDRESS_BOOK" > /dev/null 2>&1 || true
+	# Nextcloud puts an example contact, with a photo, into the default address book.
+	# Remove it and anything else in there, so the address book holds only our contacts.
+	local card_uri
+	for card_uri in $(sq "select c.uri from oc_cards c join oc_addressbooks a on a.id = c.addressbookid where a.principaluri = 'principals/users/$USER_ID' and a.uri = '$ADDRESS_BOOK';"); do
+		curl --fail --silent --show-error -u "$USER_ID:$PASSWORD" -X DELETE \
+			"$BASE_URL/remote.php/dav/addressbooks/users/$USER_ID/$ADDRESS_BOOK/$card_uri"
+	done
 
 	local count=0
 	for photo in "$photo_dir"/*.jpg; do
@@ -69,7 +77,7 @@ setup() {
 
 check() {
 	local photo_dir=$1
-	local failed=0 contacts=0 linkable=0 correct=0 wrong=0
+	local failed=0 contacts=0 with_cluster=0 linkable=0 correct=0 wrong=0
 
 	echo 'Automatically linked face clusters:'
 	sq "select c.id, c.contact_uid, count(d.id) from oc_recognize_face_clusters c left join oc_recognize_face_detections d on d.cluster_id = c.id where c.user_id = '$USER_ID' and c.contact_uid is not null group by c.id;"
@@ -92,9 +100,12 @@ check() {
 		quoted=$(sql_quote "$person")
 		contacts=$((contacts + 1))
 
-		# Is there a cluster that holds mostly photos of this person?
+		# Is there a cluster that holds mostly photos of this person, and a usable face in the contact photo?
 		if [ "$(sq "select count(*) from ($per_cluster) pc join ($totals) t using (cluster_id) where pc.person = $quoted and pc.n * 2 > t.total;")" -gt 0 ]; then
-			linkable=$((linkable + 1))
+			with_cluster=$((with_cluster + 1))
+			if [ "$(sq "select count(*) from oc_recognize_contact_faces where user_id = '$USER_ID' and address_book = '$ADDRESS_BOOK' and contact_uid = '$uid' and face_vector is not null;")" -gt 0 ]; then
+				linkable=$((linkable + 1))
+			fi
 		fi
 
 		clusters=$(sq "select count(*) from oc_recognize_face_clusters where user_id = '$USER_ID' and contact_address_book = '$ADDRESS_BOOK' and contact_uid = '$uid';")
@@ -127,14 +138,14 @@ check() {
 	local precision recall
 	precision=$(awk -v c="$correct" -v w="$wrong" 'BEGIN { printf "%.4f", (c + w) ? c / (c + w) : 1 }')
 	recall=$(awk -v c="$correct" -v l="$linkable" 'BEGIN { printf "%.4f", l ? c / l : 0 }')
-	echo "contacts=$contacts linkable=$linkable correct=$correct wrong=$wrong precision=$precision recall=$recall"
+	echo "contacts=$contacts with_cluster=$with_cluster linkable=$linkable correct=$correct wrong=$wrong precision=$precision recall=$recall"
 	if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
 		{
 			echo "### Contact linking"
 			echo
-			echo "| contacts | linkable | correct | wrong | precision | recall |"
-			echo "|---|---|---|---|---|---|"
-			echo "| $contacts | $linkable | $correct | $wrong | $precision | $recall |"
+			echo "| contacts | with cluster | linkable | correct | wrong | precision | recall |"
+			echo "|---|---|---|---|---|---|---|"
+			echo "| $contacts | $with_cluster | $linkable | $correct | $wrong | $precision | $recall |"
 		} >> "$GITHUB_STEP_SUMMARY"
 	fi
 
