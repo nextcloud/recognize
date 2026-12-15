@@ -9,6 +9,7 @@ namespace OCA\Recognize\Dav\Faces;
 
 use OCA\Recognize\Db\FaceCluster;
 use OCA\Recognize\Db\FaceClusterMapper;
+use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
@@ -206,12 +207,42 @@ final class FaceRoot implements ICollection, IMoveTarget {
 
 	public function getPreviewImage() : string {
 		if ($this->previewImage === null) {
-			$detection = $this->detectionMapper->findDetectionForPreviewImageByClusterId($this->cluster->getId());
+			$detection = $this->findPreviewDetection();
 			$this->previewImage = json_encode([
 				'fileid' => $detection->getFileId(),
 				'detection' => $detection->toArray()
 			], \JSON_THROW_ON_ERROR);
 		}
 		return $this->previewImage;
+	}
+
+	/**
+	 * The detection to show as this person's preview image. A stored
+	 * reference (preview_detection_id on the cluster) is reused when it
+	 * still points to a detection of this cluster; otherwise the best
+	 * detection is selected and stored. That makes deletion/moves of the
+	 * referenced detection self-healing: it either no longer exists or no
+	 * longer belongs to the cluster, and the selection falls back to
+	 * recomputing.
+	 *
+	 * @throws \OCP\DB\Exception
+	 */
+	private function findPreviewDetection(): FaceDetection {
+		$previewDetectionId = $this->cluster->getPreviewDetectionId();
+		if ($previewDetectionId !== null) {
+			try {
+				$detection = $this->detectionMapper->find($previewDetectionId);
+				if ($detection->getClusterId() === $this->cluster->getId()) {
+					return $detection;
+				}
+			} catch (DoesNotExistException $e) {
+				// Referenced detection was deleted; recompute below.
+			}
+		}
+
+		$detection = $this->detectionMapper->findDetectionForPreviewImageByClusterId($this->cluster->getId());
+		$this->cluster->setPreviewDetectionId($detection->getId());
+		$this->clusterMapper->update($this->cluster);
+		return $detection;
 	}
 }

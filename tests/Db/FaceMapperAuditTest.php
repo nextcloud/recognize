@@ -7,6 +7,7 @@
 declare(strict_types=1);
 namespace OCA\Recognize\Tests\Db;
 
+use OCA\Recognize\Dav\Faces\FaceRoot;
 use OCA\Recognize\Db\FaceCluster;
 use OCA\Recognize\Db\FaceClusterMapper;
 use OCA\Recognize\Db\FaceDetection;
@@ -14,8 +15,12 @@ use OCA\Recognize\Db\FaceDetectionMapper;
 use OCA\Recognize\Service\SettingsService;
 use OCA\Recognize\Tests\AuditLog\AuditLogTestHelper;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\Files\IRootFolder;
 use OCP\IConfig;
 use OCP\IDBConnection;
+use OCP\IPreview;
+use OCP\ITagManager;
+use OCP\IUser;
 use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Server;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -271,6 +276,59 @@ final class FaceMapperAuditTest extends TestCase {
 
 		// No detection fits fully into the photo: largest face wins.
 		$this->assertSame(2, $this->detectionMapper->findDetectionForPreviewImageByClusterId(9)->getFileId());
+	}
+
+	public function testPreviewDetectionReferenceIsPersistedAndRecomputedWhenStale(): void {
+		$cluster = new FaceCluster();
+		$cluster->setUserId('user1');
+		$cluster->setTitle('');
+		$this->clusterMapper->insert($cluster);
+
+		$valid = $this->createDetection('user1', 1, $cluster->getId());
+		$valid->setX(0.3);
+		$valid->setY(0.3);
+		$valid->setWidth(0.2);
+		$valid->setHeight(0.2);
+		$this->detectionMapper->update($valid);
+		$clipped = $this->createDetection('user1', 2, $cluster->getId());
+		$clipped->setWidth(0.8);
+		$clipped->setHeight(0.8);
+		$this->detectionMapper->update($clipped);
+
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$root = new FaceRoot(
+			$this->clusterMapper,
+			$cluster,
+			$user,
+			$this->detectionMapper,
+			$this->createMock(IRootFolder::class),
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+		);
+
+		$preview = json_decode($root->getPreviewImage(), true, 512, \JSON_THROW_ON_ERROR);
+		$this->assertSame(1, $preview['fileid']);
+		$this->assertSame($valid->getId(), $this->clusterMapper->find($cluster->getId())->getPreviewDetectionId());
+
+		// Move the referenced detection to another cluster: the stored
+		// reference no longer belongs to this cluster and is recomputed.
+		$valid->setClusterId(999);
+		$this->detectionMapper->update($valid);
+		$reloadedCluster = $this->clusterMapper->find($cluster->getId());
+		$rootAfterMove = new FaceRoot(
+			$this->clusterMapper,
+			$reloadedCluster,
+			$user,
+			$this->detectionMapper,
+			$this->createMock(IRootFolder::class),
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+		);
+
+		$previewAfterMove = json_decode($rootAfterMove->getPreviewImage(), true, 512, \JSON_THROW_ON_ERROR);
+		$this->assertSame(2, $previewAfterMove['fileid']);
+		$this->assertSame($clipped->getId(), $this->clusterMapper->find($cluster->getId())->getPreviewDetectionId());
 	}
 
 	public function testDeleteAllDetectionsWithoutDetectionsIsNotLogged(): void {

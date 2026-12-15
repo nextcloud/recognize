@@ -17,25 +17,29 @@ use OCP\AppFramework\Db\Entity;
  * @method setTitle(string $title)
  * @method string getUserId()
  * @method setUserId(string $userId)
+ * @method int|null getPreviewDetectionId()
+ * @method setPreviewDetectionId(int|null $previewDetectionId)
  */
 final class FaceCluster extends Entity {
 	protected $title;
 	protected $userId;
+	protected $previewDetectionId;
 
 	/**
 	 * @var string[]
 	 */
-	public static array $columns = ['id', 'title', 'user_id'];
+	public static array $columns = ['id', 'title', 'user_id', 'preview_detection_id'];
 
 	/**
 	 * @var string[]
 	 */
-	public static array $fields = ['id', 'title', 'userId'];
+	public static array $fields = ['id', 'title', 'userId', 'previewDetectionId'];
 
 	public function __construct() {
 		// add types in constructor
 		$this->addType('title', 'string');
 		$this->addType('userId', 'string');
+		$this->addType('previewDetectionId', 'integer');
 	}
 
 	public function toArray(): array {
