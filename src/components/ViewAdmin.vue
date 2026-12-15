@@ -327,7 +327,7 @@
 			</p>
 		</NcSettingsSection>
 		<NcSettingsSection :name="t('recognize', 'Excluded folders')">
-			<p>{{ t('recognize', 'Folder names that Recognize should not scan, at any depth. This is useful for system folders where no .nomedia file can be created, such as ZFS snapshots (.zfs) or SMB recycle bins (.recycle). Files that were already classified keep their existing tags and faces; use the marker files described above to remove existing results.') }}</p>
+			<p>{{ t('recognize', 'Folder names that Recognize should not scan, at any depth. This is useful for system folders where no .nomedia file can be created, such as ZFS snapshots (.zfs) or SMB recycle bins (.recycle). Changing this setting does not delete existing tags and faces; use the marker files described above to remove existing results. Note that moving files into an excluded folder removes their results, as with .nomedia.') }}</p>
 			<p>
 				<NcTextField v-model="settings['ignore.excludedFolders']"
 					:label-visible="true"

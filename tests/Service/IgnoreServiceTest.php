@@ -80,6 +80,7 @@ final class IgnoreServiceTest extends TestCase {
 		yield 'nested recycle bin' => ['Photos/.recycle/a.jpg', ['.recycle'], true];
 		yield 'deep snapshot folder' => ['Photos/2024/.zfs/snapshots/a.jpg', ['.zfs'], true];
 		yield 'similar name does not match' => ['Photos/.recycle-backup/a.jpg', ['.recycle'], false];
+		yield 'case-insensitive like the marker checks' => ['Photos/.ZFS/a.jpg', ['.zfs'], true];
 		yield 'no exclusion configured' => ['.zfs/a.jpg', [], false];
 	}
 

@@ -242,6 +242,11 @@ final class FsActionService {
 			if (!$recurse) {
 				return;
 			}
+			// Prune excluded folders instead of walking their whole subtree
+			// (e.g. huge .zfs snapshot trees); their files are excluded anyway.
+			if ($this->ignoreService->isExcludedFolderPath($node->getInternalPath())) {
+				return;
+			}
 			// For normal inserts we probably get one event per node, but, when removing an ignore file,
 			// we only get the folder passed here, so we recurse.
 			try {

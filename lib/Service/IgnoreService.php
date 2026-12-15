@@ -79,14 +79,14 @@ final class IgnoreService {
 			return [];
 		}
 
+		// Deliberately not stored in the shared local cache: unlike marker
+		// files, creating/deleting an excluded folder does not invalidate
+		// it, so a cross-process cache could serve a stale directory list
+		// to crawls. The in-memory cache still covers crawls within this
+		// process (one query per crawl job instead of per page).
 		$cacheKey = $storageId . '-excluded-' . md5(implode(',', $names));
 		if (isset($this->inMemoryCache[$cacheKey])) {
 			return $this->inMemoryCache[$cacheKey];
-		}
-		/** @var list<string> $directories */
-		$directories = $this->localCache->get($cacheKey);
-		if ($directories !== null) {
-			return $directories;
 		}
 
 		$qb = new CacheQueryBuilder($this->db->getQueryBuilder(), $this->metadataManager);
@@ -101,7 +101,6 @@ final class IgnoreService {
 		$rows = $result->fetchAll();
 		$directories = array_map(static fn ($row): string => $row['path'], $rows);
 		$this->inMemoryCache[$cacheKey] = $directories;
-		$this->localCache->set($cacheKey, $directories);
 		return $directories;
 	}
 
@@ -127,6 +126,9 @@ final class IgnoreService {
 
 	/**
 	 * Whether any segment of $path is an excluded folder name.
+	 * Case-insensitive, like isPathIgnored(), so the live-event checks agree
+	 * with the marker checks (the crawl's name lookup additionally depends
+	 * on the database collation, as it does for marker files).
 	 *
 	 * @param list<string> $excludedNames
 	 */
@@ -135,8 +137,10 @@ final class IgnoreService {
 			return false;
 		}
 		foreach (explode('/', $path) as $segment) {
-			if (in_array($segment, $excludedNames, true)) {
-				return true;
+			foreach ($excludedNames as $excludedName) {
+				if (strcasecmp($segment, $excludedName) === 0) {
+					return true;
+				}
 			}
 		}
 		return false;
@@ -181,5 +185,7 @@ final class IgnoreService {
 	public function clearCacheForStorage(int $storageId) : void {
 		$this->inMemoryCache = [];
 		$this->localCache->clear($storageId . '-');
+		// The memoized names are per-process only; re-read them next time.
+		$this->excludedFolderNames = null;
 	}
 }
