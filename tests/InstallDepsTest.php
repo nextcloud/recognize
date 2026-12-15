@@ -98,10 +98,33 @@ SCRIPT;
 		return \array_values(\array_filter($lines, static fn (string $line): bool => \str_contains($line, 'install.js')));
 	}
 
+	private const BINDING_FIXTURE = '/lib/9.9.9/tfjs_binding.node';
+	// A name no real install uses, so that cleaning up never removes a real library
+	private const LIBRARY_FIXTURE = '/deps/lib/libtensorflow.recognize-test-fixture.so';
+
 	private function createBinding(string $moduleDir): void {
-		$dir = $this->appRoot . '/node_modules/' . $moduleDir . '/lib/9.9.9';
-		\mkdir($dir, 0755, true);
-		\file_put_contents($dir . '/tfjs_binding.node', '');
+		$this->createFixtureFile($this->appRoot . '/node_modules/' . $moduleDir . self::BINDING_FIXTURE);
+	}
+
+	private function createTensorflowLibrary(string $moduleDir): void {
+		$this->createFixtureFile($this->appRoot . '/node_modules/' . $moduleDir . self::LIBRARY_FIXTURE);
+	}
+
+	private function createFixtureFile(string $path): void {
+		if (!\is_dir(\dirname($path))) {
+			\mkdir(\dirname($path), 0755, true);
+		}
+		\file_put_contents($path, '');
+	}
+
+	/**
+	 * @return list<string> the fixture files of a complete TensorFlow.js install of the module
+	 */
+	private function tfjsFixtures(string $moduleDir): array {
+		return [
+			$this->appRoot . '/node_modules/' . $moduleDir . self::BINDING_FIXTURE,
+			$this->appRoot . '/node_modules/' . $moduleDir . self::LIBRARY_FIXTURE,
+		];
 	}
 
 	private function createFfmpegBinary(): void {
@@ -127,8 +150,8 @@ SCRIPT;
 	}
 
 	private function assertAllArtifactsMissing(): void {
-		if ($this->nativeBindingExists('@tensorflow/tfjs-node')
-			|| $this->nativeBindingExists('@tensorflow/tfjs-node-gpu')
+		if ($this->tfjsExists('@tensorflow/tfjs-node')
+			|| $this->tfjsExists('@tensorflow/tfjs-node-gpu')
 			|| $this->ffmpegExists()) {
 			$this->markTestSkipped('Binaries are already installed in this environment');
 		}
@@ -180,13 +203,15 @@ SCRIPT;
 
 	public function testInstalledArtifactsAreNotDownloadedAgain(): void {
 		$fixtures = [
-			$this->appRoot . '/node_modules/@tensorflow/tfjs-node/lib/9.9.9/tfjs_binding.node',
-			$this->appRoot . '/node_modules/@tensorflow/tfjs-node-gpu/lib/9.9.9/tfjs_binding.node',
+			...$this->tfjsFixtures('@tensorflow/tfjs-node'),
+			...$this->tfjsFixtures('@tensorflow/tfjs-node-gpu'),
 			$this->appRoot . '/node_modules/ffmpeg-static/ffmpeg',
 		];
 		try {
 			$this->createBinding('@tensorflow/tfjs-node');
+			$this->createTensorflowLibrary('@tensorflow/tfjs-node');
 			$this->createBinding('@tensorflow/tfjs-node-gpu');
+			$this->createTensorflowLibrary('@tensorflow/tfjs-node-gpu');
 			$this->createFfmpegBinary();
 
 			$this->createRepairStep()->run($this->output);
@@ -200,15 +225,16 @@ SCRIPT;
 	}
 
 	public function testOnlyMissingGpuBindingIsDownloaded(): void {
-		if ($this->nativeBindingExists('@tensorflow/tfjs-node-gpu')) {
+		if ($this->tfjsExists('@tensorflow/tfjs-node-gpu')) {
 			$this->markTestSkipped('GPU binaries are already installed in this environment');
 		}
 		$fixtures = [
-			$this->appRoot . '/node_modules/@tensorflow/tfjs-node/lib/9.9.9/tfjs_binding.node',
+			...$this->tfjsFixtures('@tensorflow/tfjs-node'),
 			$this->appRoot . '/node_modules/ffmpeg-static/ffmpeg',
 		];
 		try {
 			$this->createBinding('@tensorflow/tfjs-node');
+			$this->createTensorflowLibrary('@tensorflow/tfjs-node');
 			$this->createFfmpegBinary();
 
 			$this->createRepairStep()->run($this->output);
@@ -223,9 +249,33 @@ SCRIPT;
 		}
 	}
 
-	private function nativeBindingExists(string $moduleDir): bool {
+	public function testBindingWithoutTensorflowLibraryIsInstalledAgain(): void {
+		if ($this->tfjsExists('@tensorflow/tfjs-node')
+			|| $this->libraryExists('@tensorflow/tfjs-node')) {
+			$this->markTestSkipped('TensorFlow.js CPU binaries are already installed in this environment');
+		}
+		$fixture = $this->appRoot . '/node_modules/@tensorflow/tfjs-node' . self::BINDING_FIXTURE;
+		try {
+			$this->createBinding('@tensorflow/tfjs-node');
+
+			$this->createRepairStep()->run($this->output);
+
+			$scripts = $this->executedInstallScripts();
+			$this->assertNotEmpty($scripts);
+			$this->assertStringContainsString('tfjs-node/scripts/install.js', $scripts[0], 'A binding without libtensorflow must be installed again');
+		} finally {
+			$this->removeFixture($fixture);
+		}
+	}
+
+	private function tfjsExists(string $moduleDir): bool {
 		$bindings = \glob($this->appRoot . '/node_modules/' . $moduleDir . '/lib/*/tfjs_binding.node');
-		return $bindings !== false && \count($bindings) > 0;
+		return $bindings !== false && \count($bindings) > 0 && $this->libraryExists($moduleDir);
+	}
+
+	private function libraryExists(string $moduleDir): bool {
+		$libraries = \glob($this->appRoot . '/node_modules/' . $moduleDir . '/deps/lib/*tensorflow*');
+		return $libraries !== false && \count($libraries) > 0;
 	}
 
 	private function ffmpegExists(): bool {
