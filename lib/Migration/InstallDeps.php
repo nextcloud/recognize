@@ -91,15 +91,65 @@ final class InstallDeps implements IRepairStep {
 
 			$binaryPath = $this->config->getAppValueString('node_binary', '', lazy: true);
 
-			$this->runTfjsInstall($binaryPath);
-			$this->runFfmpegInstall($binaryPath);
-			$this->runTfjsGpuInstall($binaryPath);
+			// Repair steps run on every `occ maintenance:repair` and app update. Skip the downloads
+			// when the binaries are already in place instead of fetching ~150 MB each time, and
+			// isolate every step so that one failure cannot prevent the remaining ones.
+			if ($this->isTfjsInstalled($this->tfjsPath)) {
+				$output->info('TensorFlow.js CPU binaries are already installed, skipping download.');
+			} else {
+				$this->runInstallStep($output, 'TensorFlow.js CPU binaries', fn () => $this->runTfjsInstall($binaryPath));
+			}
+
+			if ($this->isTfjsInstalled($this->tfjsGPUPath)) {
+				$output->info('TensorFlow.js GPU binaries are already installed, skipping download.');
+			} else {
+				$this->runInstallStep($output, 'TensorFlow.js GPU binaries', fn () => $this->runTfjsGpuInstall($binaryPath));
+			}
+
+			if ($this->isFfmpegInstalled()) {
+				$output->info('ffmpeg binary is already installed, skipping download.');
+			} else {
+				$this->runInstallStep($output, 'ffmpeg binary', fn () => $this->runFfmpegInstall($binaryPath));
+			}
+
 			$this->setNodeModulesPermissions();
 			$this->setNiceBinaryPath();
 			$this->setFfmpegBinaryPath();
 		} catch (\Throwable $e) {
 			$output->warning('Failed to automatically install dependencies for recognize. Check the recognize admin panel for potential problems.');
 			$this->logger->error('Failed to automatically install dependencies for recognize. Check the recognize admin panel for potential problems.', ['exception' => $e]);
+		}
+	}
+
+	/**
+	 * Check whether the native parts of a TensorFlow.js module are already installed.
+	 * The install script provides both the binding in
+	 * node_modules/@tensorflow/tfjs-node{,-gpu}/lib/<napi-version>/tfjs_binding.node
+	 * and the TensorFlow library it links against in deps/lib/. One without the other,
+	 * e.g. after an interrupted install, is not usable and has to be installed again.
+	 */
+	private function isTfjsInstalled(string $moduleDir): bool {
+		$bindings = glob($moduleDir . 'lib/*/tfjs_binding.node');
+		$libraries = glob($moduleDir . 'deps/lib/*tensorflow*');
+		return $bindings !== false && count($bindings) > 0
+			&& $libraries !== false && count($libraries) > 0;
+	}
+
+	private function isFfmpegInstalled(): bool {
+		$ffmpeg = $this->ffmpegDir . 'ffmpeg';
+		return is_file($ffmpeg) && is_executable($ffmpeg);
+	}
+
+	/**
+	 * Run a single install step. A failure is reported but must not abort the
+	 * remaining steps, e.g. a missing GPU must not prevent the ffmpeg install.
+	 */
+	private function runInstallStep(IOutput $output, string $description, callable $step): void {
+		try {
+			$step();
+		} catch (\Throwable $e) {
+			$output->warning('Failed to install ' . $description . ': ' . $e->getMessage());
+			$this->logger->error('Failed to install ' . $description . ': ' . $e->getMessage(), ['exception' => $e]);
 		}
 	}
 
@@ -214,12 +264,14 @@ final class InstallDeps implements IRepairStep {
 		try {
 			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking stderr
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to install Tensorflow.js: '.$e->getMessage(), ['exception' => $e]);
-			throw new \Exception('Failed to install Tensorflow.js: '.$e->getMessage());
+			throw new \Exception('Failed to install Tensorflow.js: '.$e->getMessage(), 0, $e);
+		} finally {
+			// Restore the working directory even if the install fails
+			if ($oriCwd !== false) {
+				chdir($oriCwd);
+			}
 		}
-		chdir($oriCwd);
 		if ($returnCode !== 0) {
-			$this->logger->error('Failed to install Tensorflow.js: '.trim(implode("\n", $output)));
 			throw new \Exception('Failed to install Tensorflow.js: '.trim(implode("\n", $output)));
 		}
 	}
@@ -231,12 +283,14 @@ final class InstallDeps implements IRepairStep {
 		try {
 			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking stderr
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to install Tensorflow.js for GPU: '.$e->getMessage(), ['exception' => $e]);
-			throw new \Exception('Failed to install Tensorflow.js for GPU: '.$e->getMessage());
+			throw new \Exception('Failed to install Tensorflow.js for GPU: '.$e->getMessage(), 0, $e);
+		} finally {
+			// Restore the working directory even if the install fails
+			if ($oriCwd !== false) {
+				chdir($oriCwd);
+			}
 		}
-		chdir($oriCwd);
 		if ($returnCode !== 0) {
-			$this->logger->error('Failed to install Tensorflow.js for GPU: '.trim(implode("\n", $output)));
 			throw new \Exception('Failed to install Tensorflow.js for GPU: '.trim(implode("\n", $output)));
 		}
 	}
@@ -248,12 +302,14 @@ final class InstallDeps implements IRepairStep {
 		try {
 			exec($cmd . ' 2>&1', $output, $returnCode); // Appending  2>&1 to avoid leaking stderr
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to install ffmpeg: '.$e->getMessage(), ['exception' => $e]);
-			throw new \Exception('Failed to install ffmpeg: '.$e->getMessage());
+			throw new \Exception('Failed to install ffmpeg: '.$e->getMessage(), 0, $e);
+		} finally {
+			// Restore the working directory even if the install fails
+			if ($oriCwd !== false) {
+				chdir($oriCwd);
+			}
 		}
-		chdir($oriCwd);
 		if ($returnCode !== 0) {
-			$this->logger->error('Failed to install ffmpeg: '.trim(implode("\n", $output)));
 			throw new \Exception('Failed to install ffmpeg: '.trim(implode("\n", $output)));
 		}
 	}

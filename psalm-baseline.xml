@@ -894,9 +894,6 @@
       <code><![CDATA[getPathname]]></code>
     </MixedMethodCall>
     <PossiblyFalseArgument>
-      <code><![CDATA[$oriCwd]]></code>
-      <code><![CDATA[$oriCwd]]></code>
-      <code><![CDATA[$oriCwd]]></code>
       <code><![CDATA[realpath($item->getPathname())]]></code>
       <code><![CDATA[realpath($item->getPathname())]]></code>
     </PossiblyFalseArgument>
