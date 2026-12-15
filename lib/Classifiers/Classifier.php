@@ -324,6 +324,10 @@ abstract class Classifier {
 		if ($cores !== '0') {
 			$env['RECOGNIZE_CORES'] = $cores;
 		}
+		// Let Node (and the ffmpeg processes it spawns) use Nextcloud's
+		// configured temp directory instead of the system default (#1144).
+		// Symfony Process merges this over the inherited environment.
+		$env['TMPDIR'] = $this->tempManager->getTempBaseDir();
 		$proc->setEnv($env);
 		$proc->setTimeout(count($paths) * $timeout);
 		$proc->setInput(implode("\n", $paths));
