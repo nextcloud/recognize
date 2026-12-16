@@ -147,12 +147,6 @@ final class QueueMapper extends QBMapper {
 	}
 
 	/**
-	 * @param string $model
-	 * @param \OCA\Recognize\Db\QueueFile $file
-	 * @return \OCA\Recognize\Db\QueueFile
-	 * @throws \OCP\DB\Exception
-	 */
-	/**
 	 * File ids of the given ids that are already in the queue of the model,
 	 * in one query per chunk (instead of one EXISTS query per file).
 	 *
@@ -219,6 +213,12 @@ final class QueueMapper extends QBMapper {
 		}
 	}
 
+	/**
+	 * @param string $model
+	 * @param \OCA\Recognize\Db\QueueFile $file
+	 * @return \OCA\Recognize\Db\QueueFile
+	 * @throws \OCP\DB\Exception
+	 */
 	public function insertIntoQueue(string $model, QueueFile $file) : QueueFile {
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert($this->getQueueTable($model))
