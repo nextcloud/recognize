@@ -98,6 +98,23 @@ final class MrdBallTreeTest extends TestCase {
 		$this->assertSame(0.0, $tree->nodeDistance($tree->getRoot(), null));
 	}
 
+	public function testIncrementalCoreDistancesUseLargestAvailableNeighbor(): void {
+		// Incremental precalculation (with old core neighbors) must use the
+		// same "largest available neighbor distance" rule as the fresh path
+		// when a new sample has fewer neighbors than the sample size.
+		$oldCoreNeighbors = [];
+		for ($label = 0; $label < 5; $label++) {
+			$oldCoreNeighbors[$label] = [10 => 0.1, 11 => 0.2, 12 => 0.3, 13 => 0.4, 14 => 0.5];
+		}
+		$tree = new MrdBallTree(30, 5);
+		// Label 5 (x=3.0) has only one neighbor (label 3, x=3.0) within the
+		// largest old core distance of 0.5.
+		$tree->grow(self::dataset([0.0, 1.0, 2.0, 3.0, 4.0, 3.0]));
+		$tree->precalculateCoreDistances($oldCoreNeighbors);
+
+		$this->assertSame(0.0, $tree->getCoreDistance(5));
+	}
+
 	public function testNodeDistanceToSelf(): void {
 		$tree = new MrdBallTree(30, 5);
 		$tree->grow(self::dataset([0.0, 1.0, 4.0]));

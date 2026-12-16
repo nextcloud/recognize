@@ -329,8 +329,11 @@ final class MrdBallTree extends BallTree {
 				[$neighborLabels, $neighborDistances] = $this->cachedRange($label, $largestOldCoreDistance);
 				// TODO: cachedRange may not return $this->sampleSize number of labels.
 				$this->coreNeighborDistances[$label] = array_combine(array_slice($neighborLabels, 0, $this->sampleSize), array_slice($neighborDistances, 0, $this->sampleSize));
-				// Fewer neighbors than the sample size: no core distance exists.
-				$this->coreDistances[$label] = $neighborDistances[$this->sampleSize - 1] ?? INF;
+				// cachedRange returns sorted distances. With fewer neighbors than
+				// the sample size use the largest available one, like the fresh
+				// precalculation below; INF only when there are no neighbors.
+				$this->coreDistances[$label] = $neighborDistances[$this->sampleSize - 1]
+					?? ($neighborDistances === [] ? INF : max($neighborDistances));
 
 				// If one of the old vertices is within the update radius of this new vertex,
 				// check whether the old core distance needs to be updated.
