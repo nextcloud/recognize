@@ -333,9 +333,14 @@ final class FaceMapperAuditTest extends TestCase {
 
 	/**
 	 * @param list<int> $accessibleFileIds
+	 * @return \OCP\Files\Folder
 	 */
 	private function createFolderMock(array $accessibleFileIds): \OCP\Files\Folder {
-		$folder = $this->createMock(\OCP\Files\Folder::class);
+		// IRootFolder::getUserFolder() returns IUserFolder on newer
+		// Nextcloud versions and Folder on older ones; mock whichever
+		// interface this server declares.
+		$folderClass = interface_exists(\OCP\Files\IUserFolder::class) ? \OCP\Files\IUserFolder::class : \OCP\Files\Folder::class;
+		$folder = $this->createMock($folderClass);
 		$folder->method('getFirstNodeById')
 			->willReturnCallback(fn (int $id): ?\OCP\Files\Node => in_array($id, $accessibleFileIds, true) ? $this->createMock(\OCP\Files\Node::class) : null);
 		return $folder;
