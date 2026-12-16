@@ -384,12 +384,27 @@ abstract class Classifier {
 		return in_array($imageType, [\IMAGETYPE_JPEG, \IMAGETYPE_PNG, \IMAGETYPE_GIF, \IMAGETYPE_BMP, \IMAGETYPE_WEBP], true);
 	}
 
+	/**
+	 * @psalm-suppress MixedAssignment gd_info() values are mixed in the stubs
+	 * @psalm-suppress MixedReturnStatement gd_info() values are mixed in the stubs
+	 */
 	private static function gdSupports(string $flag): bool {
 		if (!function_exists('gd_info')) {
 			return false;
 		}
-		$gdInfo = gd_info();
-		return ($gdInfo[$flag] ?? false) === true;
+		// gd_info() builds its array on every call; this runs per image
+		// file, so memoize the two flags we use for the request.
+		static $bmpSupported = null;
+		static $webpSupported = null;
+		if ($flag === 'BMP Support') {
+			$bmpSupported ??= (gd_info()['BMP Support'] ?? false) === true;
+			return $bmpSupported;
+		}
+		if ($flag === 'WebP Support') {
+			$webpSupported ??= (gd_info()['WebP Support'] ?? false) === true;
+			return $webpSupported;
+		}
+		return (gd_info()[$flag] ?? false) === true;
 	}
 
 	public function cleanUpTmpFiles():void {
