@@ -26,6 +26,8 @@ use Sabre\DAV\IMoveTarget;
 use Sabre\DAV\INode;
 
 final class FaceRoot implements ICollection, IMoveTarget {
+	use ChildCountTrait;
+
 	private FaceClusterMapper $clusterMapper;
 	private FaceCluster $cluster;
 	private IUser $user;
@@ -176,33 +178,18 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	}
 
 	/**
-	 * Number of children as getChildren() would return them, without
-	 * building the FacePhoto objects: one light file-id query plus one
-	 * permission-checked node lookup per distinct file (through the user
-	 * folder, exactly like getChildren()).
-	 *
+	 * @return list<int>
 	 * @throws \OCP\DB\Exception
+	 */
+	protected function getChildFileIds(): array {
+		return $this->detectionMapper->findFileIdsByClusterId($this->cluster->getId());
+	}
+
+	/**
 	 * @throws \OCP\Files\NotPermittedException
 	 */
-	public function getChildCount(): int {
-		$fileIds = $this->detectionMapper->findFileIdsByClusterId($this->cluster->getId());
-		if ($fileIds === []) {
-			return 0;
-		}
-		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
-		$accessible = [];
-		foreach (array_unique($fileIds) as $fileId) {
-			if ($userFolder->getFirstNodeById($fileId) !== null) {
-				$accessible[$fileId] = true;
-			}
-		}
-		$count = 0;
-		foreach ($fileIds as $fileId) {
-			if (isset($accessible[$fileId])) {
-				$count++;
-			}
-		}
-		return $count;
+	protected function getChildUserFolder(): \OCP\Files\Folder {
+		return $this->rootFolder->getUserFolder($this->user->getUID());
 	}
 
 	public function getPreviewImage() : string {

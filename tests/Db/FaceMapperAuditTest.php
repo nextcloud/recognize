@@ -331,6 +331,67 @@ final class FaceMapperAuditTest extends TestCase {
 		$this->assertSame($clipped->getId(), $this->clusterMapper->find($cluster->getId())->getPreviewDetectionId());
 	}
 
+	/**
+	 * @param list<int> $accessibleFileIds
+	 */
+	private function createFolderMock(array $accessibleFileIds): \OCP\Files\Folder {
+		$folder = $this->createMock(\OCP\Files\Folder::class);
+		$folder->method('getFirstNodeById')
+			->willReturnCallback(fn (int $id): ?\OCP\Files\Node => in_array($id, $accessibleFileIds, true) ? $this->createMock(\OCP\Files\Node::class) : null);
+		return $folder;
+	}
+
+	public function testFaceRootChildCountCountsAccessibleDetections(): void {
+		$cluster = new FaceCluster();
+		$cluster->setUserId('user1');
+		$cluster->setTitle('');
+		$this->clusterMapper->insert($cluster);
+		$this->createDetection('user1', 1, $cluster->getId());
+		$this->createDetection('user1', 1, $cluster->getId());
+		$this->createDetection('user1', 2, $cluster->getId());
+		$this->createDetection('user1', 3, $cluster->getId());
+
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$rootFolder = $this->createMock(IRootFolder::class);
+		$rootFolder->method('getUserFolder')->willReturn($this->createFolderMock([1, 3]));
+
+		$root = new FaceRoot(
+			$this->clusterMapper,
+			$cluster,
+			$user,
+			$this->detectionMapper,
+			$rootFolder,
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+		);
+
+		// Files 1 (twice) and 3 are accessible, file 2 is not: 3 detections.
+		$this->assertSame(3, $root->getChildCount());
+	}
+
+	public function testUnassignedFacesHomeChildCountCountsAccessibleDetections(): void {
+		$this->createDetection('user1', 1, -1);
+		$this->createDetection('user1', 2, -1);
+		$this->createDetection('user1', 2, -1);
+		$this->createDetection('user2', 3, -1);
+
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$rootFolder = $this->createMock(IRootFolder::class);
+		$rootFolder->method('getUserFolder')->willReturn($this->createFolderMock([2]));
+
+		$home = new \OCA\Recognize\Dav\Faces\UnassignedFacesHome(
+			$user,
+			$this->detectionMapper,
+			$rootFolder,
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+		);
+
+		$this->assertSame(2, $home->getChildCount());
+	}
+
 	public function testDeleteAllDetectionsWithoutDetectionsIsNotLogged(): void {
 		$this->eventDispatcher->expects($this->never())->method('dispatchTyped');
 
