@@ -687,6 +687,11 @@ jobs:
         if: steps.db-cache.outputs.cache-hit == 'true'
         timeout-minutes: 15
         run: |
+          # The cached DB may lag behind server master migrations; without an
+          # upgrade occ runs in limited mode and the app_api commands below
+          # do not exist ("There are no commands defined in the app_api:app
+          # namespace"), failing the step before it can do anything.
+          ./occ upgrade # in case server master has new migrations in the meantime
           until curl --silent --fail http://localhost:9031/heartbeat > /dev/null; do sleep 5; done
           ./occ app_api:app:disable recognize_backend
           ./occ app_api:app:enable recognize_backend
