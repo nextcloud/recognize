@@ -390,7 +390,9 @@ abstract class Classifier {
 		if ($imageType !== false && self::gdCanDecodeImageType($imageType)) {
 			try {
 				$this->logger->debug('generating preview of ' . $file->getId() . ' with dimension ' . self::TEMP_FILE_DIMENSION . ' using gdlib');
-				return $this->generatePreviewWithGD($path);
+				// Formats Node cannot decode (WebP) must always be transcoded,
+				// even when they are already within the dimension limit.
+				return $this->generatePreviewWithGD($path, !self::nodeCanDecodeImageType($imageType));
 			} catch (\Throwable $e) {
 				$this->logger->warning('Failed to generate preview of ' . $file->getId() . ' with dimension ' . self::TEMP_FILE_DIMENSION . ' with gdlib: ' . $e->getMessage());
 			}
@@ -398,7 +400,7 @@ abstract class Classifier {
 
 		if ($imageType !== false && self::nodeCanDecodeImageType($imageType)) {
 			// GD cannot convert this format, but the Node classifiers can
-			// decode it themselves (e.g. WebP on GD builds without WebP
+			// decode it themselves (e.g. BMP on GD builds without BMP
 			// support), so hand them the original file. Oversized originals
 			// are dropped by the dimension guard in classifyFiles().
 			$this->logger->debug('handing original file of ' . $file->getId() . ' to the classifiers because GD cannot convert its format');
@@ -439,11 +441,12 @@ abstract class Classifier {
 
 	/**
 	 * Whether the Node classifiers can decode the given image type natively
-	 * (tfjs-node decodeImage() and Jimp both handle these formats), even
-	 * when GD cannot convert them.
+	 * (tfjs-node decodeImage() and Jimp handle JPEG, PNG, GIF and BMP), even
+	 * when GD cannot convert them. WebP, TIFF and HEIC/AVIF are not supported
+	 * by either Node library and must be converted to JPEG first.
 	 */
 	private static function nodeCanDecodeImageType(int $imageType): bool {
-		return in_array($imageType, [\IMAGETYPE_JPEG, \IMAGETYPE_PNG, \IMAGETYPE_GIF, \IMAGETYPE_BMP, \IMAGETYPE_WEBP], true);
+		return in_array($imageType, [\IMAGETYPE_JPEG, \IMAGETYPE_PNG, \IMAGETYPE_GIF, \IMAGETYPE_BMP], true);
 	}
 
 	/**
@@ -536,10 +539,13 @@ abstract class Classifier {
 
 	/**
 	 * @param string $path
+	 * @param bool $forceConvert Always write a JPEG temp file, even when the
+	 *                          original is already within the dimension limit
+	 *                          (needed for formats Node cannot decode, e.g. WebP)
 	 * @return string
 	 * @throws \OCA\Recognize\Exception\Exception
 	 */
-	public function generatePreviewWithGD(string $path): string {
+	public function generatePreviewWithGD(string $path, bool $forceConvert = false): string {
 		$imageContents = file_get_contents($path);
 		if (!$imageContents) {
 			throw new \OCA\Recognize\Exception\Exception('Could not load image for preview with gdlib');
@@ -560,7 +566,7 @@ abstract class Classifier {
 		$maxWidth = (float) self::TEMP_FILE_DIMENSION;
 		$maxHeight = (float) self::TEMP_FILE_DIMENSION;
 
-		if ($width > $maxWidth || $height > $maxHeight) {
+		if ($forceConvert || $width > $maxWidth || $height > $maxHeight) {
 			$aspectRatio = (float) ($width / $height);
 			if ($width > $height) {
 				$newWidth = $maxWidth;

@@ -222,8 +222,9 @@ final class ClassifierImageConversionTest extends TestCase {
 		$this->assertTrue($method->invoke(null, IMAGETYPE_PNG));
 		$this->assertTrue($method->invoke(null, IMAGETYPE_GIF));
 		$this->assertTrue($method->invoke(null, IMAGETYPE_BMP));
-		$this->assertTrue($method->invoke(null, IMAGETYPE_WEBP));
 
+		// WebP is not decodable by tfjs-node or Jimp: it must be converted.
+		$this->assertFalse($method->invoke(null, IMAGETYPE_WEBP));
 		$this->assertFalse($method->invoke(null, IMAGETYPE_TIFF_II));
 		$this->assertFalse($method->invoke(null, IMAGETYPE_TIFF_MM));
 		$this->assertFalse($method->invoke(null, 19)); // AVIF
@@ -232,6 +233,9 @@ final class ClassifierImageConversionTest extends TestCase {
 	public function testBmpWithoutPreviewProviderIsClassified(): void {
 		// BMP reaches a classifier one way or another: via GD when supported,
 		// otherwise as the original file (Node decodes BMP natively).
+		if (!function_exists('imagebmp')) {
+			self::markTestSkipped('GD without BMP support: covered by testNodeCanDecodeImageType');
+		}
 		$image = imagecreatetruecolor(1, 1);
 		self::assertNotFalse($image);
 		ob_start();
@@ -250,14 +254,21 @@ final class ClassifierImageConversionTest extends TestCase {
 		$this->assertSame($path, $this->convert($classifier, $file));
 	}
 
-	public function testWebpWithoutPreviewProviderIsClassified(): void {
-		if (!function_exists('imagewebp')) {
-			self::markTestSkipped('GD without WebP support: covered by testNodeCanDecodeImageType');
-		}
-
+	public function testWebpWithoutPreviewProviderIsAlwaysConvertedOrSkipped(): void {
 		$image = imagecreatetruecolor(1, 1);
 		self::assertNotFalse($image);
 		ob_start();
+		if (!function_exists('imagewebp')) {
+			imagedestroy($image);
+			ob_end_clean();
+			// GD cannot decode WebP and Node cannot decode it either: skip.
+			$preview = $this->createMock(IPreview::class);
+			$preview->method('isAvailable')->willReturn(false);
+			$classifier = $this->createClassifier($preview);
+			$file = $this->createFile($this->createTempFile("RIFF\x24\x00\x00\x00WEBPVP8 "), 'image/webp');
+			$this->assertNull($this->convert($classifier, $file));
+			return;
+		}
 		imagewebp($image);
 		$bytes = ob_get_clean();
 		imagedestroy($image);
@@ -266,10 +277,17 @@ final class ClassifierImageConversionTest extends TestCase {
 		$preview = $this->createMock(IPreview::class);
 		$preview->method('isAvailable')->willReturn(false);
 
-		$classifier = $this->createClassifier($preview);
+		$previewPath = $this->createTempFile('');
+		$tempManager = $this->createMock(ITempManager::class);
+		$tempManager->method('getTemporaryFile')->willReturn($previewPath);
+		$classifier = $this->createClassifier($preview, $tempManager);
 		$path = $this->createTempFile($bytes);
 		$file = $this->createFile($path, 'image/webp');
 
-		$this->assertSame($path, $this->convert($classifier, $file));
+		// Small WebP still needs a JPEG temp file because Node cannot decode
+		// WebP itself; handing it the original would fail per file.
+		$result = $this->convert($classifier, $file);
+		$this->assertSame($previewPath, $result);
+		$this->assertStringStartsWith("\xFF\xD8\xFF", (string)file_get_contents($previewPath));
 	}
 }
