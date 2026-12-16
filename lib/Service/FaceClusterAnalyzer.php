@@ -175,6 +175,12 @@ final class FaceClusterAnalyzer {
 			if ($overlap > $this->minOverlapExistingCluster) {
 				try {
 					$cluster = $this->faceClusters->find($oldClusterId);
+					if ($cluster->getUserId() !== $userId) {
+						// find() looks up by id only; never attach this user's
+						// detections to another user's cluster.
+						$this->logger->warning('ClusterDebug: Cluster ' . $oldClusterId . ' belongs to another user, skipping it');
+						continue;
+					}
 				} catch (DoesNotExistException $e) {
 					// The cluster was deleted while clustering was running (#1424):
 					// skip only this cluster instead of aborting the whole batch,
