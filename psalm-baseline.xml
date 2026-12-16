@@ -1003,12 +1003,6 @@
       <code><![CDATA[orX]]></code>
       <code><![CDATA[whereStorageId]]></code>
     </MixedMethodCall>
-    <MixedReturnStatement>
-      <code><![CDATA[$qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%'))]]></code>
-      <code><![CDATA[$qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%'))]]></code>
-      <code><![CDATA[$qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%'))]]></code>
-      <code><![CDATA[$qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%'))]]></code>
-    </MixedReturnStatement>
   </file>
   <file src="lib/Service/TagManager.php">
     <PossiblyFalseArgument>
