@@ -103,17 +103,14 @@ final class StorageCrawlJob extends QueuedJob {
 		$resumeAfterId = $lastFileIdOfPage;
 		try {
 			if ($landmarkCandidates !== []) {
-				$tags = $this->tagManager->getTagsForFiles(array_map(static fn (QueueFile $file): string => (string)$file->getFileId(), $landmarkCandidates));
+				// One batch lookup for the whole page instead of resolving
+				// every file's tags individually.
+				$withPreconditionTag = array_fill_keys($this->tagManager->findFileIdsWithTags(
+					array_map(static fn (QueueFile $file): string => (string)$file->getFileId(), $landmarkCandidates),
+					LandmarksClassifier::PRECONDITION_TAGS,
+				), true);
 				foreach ($landmarkCandidates as $queueFile) {
-					$fileTags = $tags[$queueFile->getFileId()] ?? [];
-					$hasPreconditionTag = false;
-					foreach ($fileTags as $tag) {
-						if (in_array($tag->getName(), LandmarksClassifier::PRECONDITION_TAGS, true)) {
-							$hasPreconditionTag = true;
-							break;
-						}
-					}
-					if ($hasPreconditionTag) {
+					if (isset($withPreconditionTag[(string)$queueFile->getFileId()])) {
 						$byModel[LandmarksClassifier::MODEL_NAME][] = $queueFile;
 					}
 				}
