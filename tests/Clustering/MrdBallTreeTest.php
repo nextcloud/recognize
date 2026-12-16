@@ -82,6 +82,14 @@ final class MrdBallTreeTest extends TestCase {
 		$this->assertSame(INF, $tree->getCoreDistance(0));
 	}
 
+	public function testEmptyDatasetDoesNotThrow(): void {
+		$tree = new MrdBallTree(30, 5);
+		$tree->grow(new Labeled([], [], false));
+		$tree->precalculateCoreDistances();
+
+		$this->assertSame([], $tree->getCoreNeighborDistances());
+	}
+
 	public function testNodeDistanceWithNullNodeDoesNotPrune(): void {
 		$tree = new MrdBallTree(30, 5);
 		$tree->grow(self::dataset([0.0, 1.0, 4.0]));
