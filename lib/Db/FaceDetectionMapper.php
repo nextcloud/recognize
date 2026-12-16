@@ -427,6 +427,23 @@ final class FaceDetectionMapper extends QBMapper {
 	}
 
 	/**
+	 * Like find(), but without the face vector column. For validating
+	 * references to a detection (e.g. a stored preview reference) without
+	 * loading the largest column.
+	 *
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findWithoutFaceVector(int $id) : FaceDetection {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(array_values(array_diff(FaceDetection::$columns, ['face_vector'])))
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('id', $qb->createPositionalParameter($id, IQueryBuilder::PARAM_INT)));
+		return $this->findEntity($qb);
+	}
+
+	/**
 	 * The best detection for a person's preview image: largest face that
 	 * fits fully into the photo, falling back to the largest face overall.
 	 *

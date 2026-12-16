@@ -218,7 +218,8 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		$previewDetectionId = $this->cluster->getPreviewDetectionId();
 		if ($previewDetectionId !== null) {
 			try {
-				$detection = $this->detectionMapper->find($previewDetectionId);
+				// Without the face vector: the preview only needs ids/geometry.
+				$detection = $this->detectionMapper->findWithoutFaceVector($previewDetectionId);
 				if ($detection->getClusterId() === $this->cluster->getId()) {
 					return $detection;
 				}

@@ -227,6 +227,19 @@ final class FaceMapperAuditTest extends TestCase {
 		$this->assertSame([], $this->detectionMapper->findFileIdsByClusterId(999));
 	}
 
+	public function testFindWithoutFaceVector(): void {
+		$detection = $this->createDetection('user1', 42, 7);
+
+		$found = $this->detectionMapper->findWithoutFaceVector($detection->getId());
+
+		$this->assertSame($detection->getId(), $found->getId());
+		$this->assertSame(42, $found->getFileId());
+		$this->assertSame(7, $found->getClusterId());
+		$vector = new \ReflectionProperty(FaceDetection::class, 'faceVector');
+		$vector->setAccessible(true);
+		$this->assertNull($vector->getValue($found));
+	}
+
 	public function testFindRejectedFileIdsByUserId(): void {
 		$this->createDetection('user1', 1, -1);
 		$this->createDetection('user1', 2, 7);
