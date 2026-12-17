@@ -127,8 +127,6 @@ final class Classify extends Command {
 							$this->logger->warning($e->getMessage(), ['exception' => $e]);
 						} catch (\RuntimeException $e) {
 							$this->logger->info('Temporary error while running ' . $modelName . 'classifier', ['exception' => $e]);
-						} catch (StorageNotAvailableException $e) {
-							$this->logger->info('Storage not available while running ' . $modelName . 'classifier', ['exception' => $e]);
 						} catch (\ErrorException $e) {
 							$this->logger->info('Error while running ' . $modelName . 'classifier', ['exception' => $e]);
 						}

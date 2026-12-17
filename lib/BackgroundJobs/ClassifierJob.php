@@ -76,7 +76,11 @@ abstract class ClassifierJob extends TimedJob {
 			try {
 				\OC_Util::setupFS($mounts[0]->getUser()->getUID());
 			} catch (StorageNotAvailableException $e) {
-				$this->logger->warning('Storage '.$storageId.' is not available, retrying on next run', ['exception' => $e]);
+				// Surface the failure and drop the job rather than throwing: it
+				// is rescheduled when new files are queued for this storage
+				$this->settingsService->setSetting($model.'.status', 'false');
+				$this->logger->warning('Storage '.$storageId.' is not available', ['exception' => $e]);
+				$this->jobList->remove(static::class, $argument);
 				return;
 			}
 		}
@@ -86,8 +90,6 @@ abstract class ClassifierJob extends TimedJob {
 			$this->classify($files);
 		} catch (\RuntimeException $e) {
 			$this->logger->warning('Temporary problem with ' . $model . ' classifier, trying again soon', ['exception' => $e]);
-		} catch (StorageNotAvailableException $e) {
-			$this->logger->warning('Storage '.$storageId.' became unavailable, trying again soon', ['exception' => $e]);
 		} catch (\ErrorException $e) {
 			$this->settingsService->setSetting($model.'.status', 'false');
 			$this->logger->warning('Problem with ' . $model . ' classifier', ['exception' => $e]);
