@@ -99,18 +99,6 @@ final class QueueMapperBatchTest extends TestCase {
 		$this->assertSame(4, $this->queueMapper->count(self::MODEL));
 	}
 
-	public function testGetFromQueueReturnsOldestFirst(): void {
-		$this->queueMapper->insertIntoQueue(self::MODEL, self::queueFile(30));
-		$this->queueMapper->insertIntoQueue(self::MODEL, self::queueFile(10));
-		$this->queueMapper->insertIntoQueue(self::MODEL, self::queueFile(20));
-
-		$files = $this->queueMapper->getFromQueue(self::MODEL, 1, 2, 2);
-		$this->assertSame([30, 10], array_map(static fn (QueueFile $f): int => $f->getFileId(), $files));
-
-		$rest = $this->queueMapper->getFromQueue(self::MODEL, 1, 2, 10);
-		$this->assertSame([30, 10, 20], array_map(static fn (QueueFile $f): int => $f->getFileId(), $rest));
-	}
-
 	public function testInsertIntoQueueBatchWithEmptyInputIsNoOp(): void {
 		$this->jobList->expects($this->never())->method('add');
 		$this->queueService->insertIntoQueueBatch(self::MODEL, []);

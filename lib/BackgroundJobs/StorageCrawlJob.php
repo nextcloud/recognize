@@ -25,6 +25,7 @@ use Psr\Log\LoggerInterface;
 
 final class StorageCrawlJob extends QueuedJob {
 	public const BATCH_SIZE = 2000;
+	public const MAX_PAGE_RETRIES = 3;
 	private LoggerInterface $logger;
 	private QueueService $queue;
 	private IJobList $jobList;
@@ -41,13 +42,14 @@ final class StorageCrawlJob extends QueuedJob {
 	}
 
 	/**
-	 * @param array{storage_id:int, root_id:int, override_root:int, last_file_id:int, models?: list<string>} $argument
+	 * @param array{storage_id:int, root_id:int, override_root:int, last_file_id:int, models?: list<string>, retries?: int} $argument
 	 */
 	protected function run($argument): void {
 		$storageId = $argument['storage_id'];
 		$rootId = $argument['root_id'];
 		$overrideRoot = $argument['override_root'];
 		$lastFileId = $argument['last_file_id'];
+		$retries = $argument['retries'] ?? 0;
 		/**
 		 * @var list<string> $models
 		 */
@@ -101,6 +103,7 @@ final class StorageCrawlJob extends QueuedJob {
 		}
 
 		$resumeAfterId = $lastFileIdOfPage;
+		$nextRetries = 0;
 		try {
 			if ($landmarkCandidates !== []) {
 				// One batch lookup for the whole page instead of resolving
@@ -120,23 +123,33 @@ final class StorageCrawlJob extends QueuedJob {
 			}
 		} catch (Exception $e) {
 			// Don't abort the whole crawl on a transient insert failure
-			// (e.g. "database is locked" under WAL contention): resume from
-			// before this page so the next run re-processes it (batch
-			// inserts deduplicate already-queued files) instead of
-			// orphaning all remaining files of the page.
-			$this->logger->error('Failed to add files to queue', ['exception' => $e]);
-			$resumeAfterId = $lastFileId;
+			// (e.g. "database is locked" under WAL contention): retry this
+			// page a few times, then skip past it so a deterministic failure
+			// (e.g. a bad row) cannot block the crawl forever.
+			$nextRetries = $retries + 1;
+			if ($nextRetries >= self::MAX_PAGE_RETRIES) {
+				$this->logger->error('Failed to add page to queue after ' . $nextRetries . ' attempts, skipping it', ['exception' => $e]);
+				$resumeAfterId = $lastFileIdOfPage;
+				$nextRetries = 0;
+			} else {
+				$this->logger->warning('Failed to add files to queue, retrying page (' . $nextRetries . '/' . self::MAX_PAGE_RETRIES . ')', ['exception' => $e]);
+				$resumeAfterId = $lastFileId;
+			}
 		}
 
 		if ($resumeAfterId !== null) {
 			// Schedule next iteration
-			$this->jobList->add(self::class, [
+			$nextArgument = [
 				'storage_id' => $storageId,
 				'root_id' => $rootId,
 				'override_root' => $overrideRoot,
 				'last_file_id' => $resumeAfterId,
 				'models' => $models,
-			]);
+			];
+			if ($nextRetries > 0) {
+				$nextArgument['retries'] = $nextRetries;
+			}
+			$this->jobList->add(self::class, $nextArgument);
 		}
 	}
 }

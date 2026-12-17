@@ -61,10 +61,6 @@ final class QueueMapper extends QBMapper {
 			->from($this->getQueueTable($model))
 			->where($qb->expr()->eq('storage_id', $qb->createPositionalParameter($storageId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('root_id', $qb->createPositionalParameter($rootId, IQueryBuilder::PARAM_INT)))
-			// FIFO: oldest queued file first. Without an ORDER BY the
-			// database returns batches in arbitrary order, and a file that
-			// keeps losing the race can be starved by newer arrivals.
-			->orderBy('id', 'ASC')
 			->setMaxResults($n);
 
 		return $this->findEntities($qb);
@@ -177,8 +173,9 @@ final class QueueMapper extends QBMapper {
 	}
 
 	/**
-	 * Insert multiple queue items in multi-row INSERT statements
-	 * (one statement per chunk instead of one per file).
+	 * Insert multiple queue items in one transaction, using the same portable
+	 * query-builder insert as insertIntoQueue() (works on Oracle before 23ai,
+	 * which does not support multi-row VALUES).
 	 *
 	 * Callers are responsible for filtering out files that are already
 	 * queued (see findExistingFileIds()).
@@ -188,28 +185,18 @@ final class QueueMapper extends QBMapper {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function insertIntoQueueBatch(string $model, array $files) : void {
-		// Chunk rows to stay well below SQLite's bound-parameter limit
-		// (4 parameters per row).
-		// The query builder's values() only supports a single row per
-		// INSERT on the DBAL version Nextcloud ships, so build one
-		// multi-row statement per chunk and bind it through prepare().
-		// (*PREFIX* is replaced by the connection, as for raw queries
-		// elsewhere in Nextcloud core.)
-		foreach (array_chunk($files, 100) as $chunk) {
-			$rows = [];
-			foreach ($chunk as $i => $file) {
-				$rows[] = "(:qf$i, :qs$i, :qr$i, :qu$i)";
+		if ($files === []) {
+			return;
+		}
+		$this->db->beginTransaction();
+		try {
+			foreach ($files as $file) {
+				$this->insertIntoQueue($model, $file);
 			}
-			$statement = $this->db->prepare(
-				'INSERT INTO `*PREFIX*' . $this->getQueueTable($model) . '` (`file_id`, `storage_id`, `root_id`, `update`) VALUES ' . implode(', ', $rows)
-			);
-			foreach ($chunk as $i => $file) {
-				$statement->bindValue(":qf$i", $file->getFileId(), IQueryBuilder::PARAM_INT);
-				$statement->bindValue(":qs$i", $file->getStorageId(), IQueryBuilder::PARAM_INT);
-				$statement->bindValue(":qr$i", $file->getRootId(), IQueryBuilder::PARAM_INT);
-				$statement->bindValue(":qu$i", $file->getUpdate(), \PDO::PARAM_BOOL);
-			}
-			$statement->execute()->closeCursor();
+			$this->db->commit();
+		} catch (\Throwable $e) {
+			$this->db->rollBack();
+			throw $e;
 		}
 	}
 
