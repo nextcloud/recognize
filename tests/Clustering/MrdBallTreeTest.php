@@ -90,29 +90,51 @@ final class MrdBallTreeTest extends TestCase {
 		$this->assertSame([], $tree->getCoreNeighborDistances());
 	}
 
-	public function testNodeDistanceWithNullNodeDoesNotPrune(): void {
-		$tree = new MrdBallTree(30, 5);
-		$tree->grow(self::dataset([0.0, 1.0, 4.0]));
-
-		$this->assertSame(0.0, $tree->nodeDistance(null, null));
-		$this->assertSame(0.0, $tree->nodeDistance($tree->getRoot(), null));
-	}
-
-	public function testIncrementalCoreDistancesUseLargestAvailableNeighbor(): void {
-		// Incremental precalculation (with old core neighbors) must use the
-		// same "largest available neighbor distance" rule as the fresh path
-		// when a new sample has fewer neighbors than the sample size.
+	public function testIncrementalCoreDistancesFallBackToFullKnn(): void {
+		// Incremental precalculation (with old core neighbors) must not
+		// underestimate the k-th neighbor distance when fewer neighbors are
+		// within the old radius; it falls back to a full kNN search.
 		$oldCoreNeighbors = [];
 		for ($label = 0; $label < 5; $label++) {
 			$oldCoreNeighbors[$label] = [10 => 0.1, 11 => 0.2, 12 => 0.3, 13 => 0.4, 14 => 0.5];
 		}
 		$tree = new MrdBallTree(30, 5);
-		// Label 5 (x=3.0) has only one neighbor (label 3, x=3.0) within the
-		// largest old core distance of 0.5.
+		// Label 5 (x=3.0): only one neighbor (label 3, x=3.0) is within the
+		// largest old core distance of 0.5. The full kNN distances are
+		// [0, 1, 1, 4, 9], so the core distance is 9.0.
 		$tree->grow(self::dataset([0.0, 1.0, 2.0, 3.0, 4.0, 3.0]));
 		$tree->precalculateCoreDistances($oldCoreNeighbors);
 
-		$this->assertSame(0.0, $tree->getCoreDistance(5));
+		$this->assertSame(9.0, $tree->getCoreDistance(5));
+	}
+
+	public function testIncrementalCoreDistancesHandleShortOldNeighborLists(): void {
+		// Old neighbor lists may be shorter than the sample size; reading the
+		// sampleSize-th element unconditionally caused an undefined key warning
+		// and a null core distance.
+		$oldCoreNeighbors = [
+			0 => [10 => 0.1],
+			1 => [10 => 0.1, 11 => 0.2, 12 => 0.3, 13 => 0.4, 14 => 0.5],
+		];
+		$tree = new MrdBallTree(30, 5);
+		$tree->grow(self::dataset([0.0, 1.0, 2.0, 3.0, 4.0]));
+		$tree->precalculateCoreDistances($oldCoreNeighbors);
+
+		$this->assertSame(0.1, $tree->getCoreDistance(10));
+		$this->assertSame(0.5, $tree->getCoreDistance(1));
+	}
+
+	public function testIncrementalIsolatedSampleHasInfiniteCoreDistance(): void {
+		// Only old labels are in the old map; the single new sample has no
+		// other samples to measure against (its own entry must be dropped).
+		$oldCoreNeighbors = [
+			99 => [10 => 0.1, 11 => 0.2, 12 => 0.3, 13 => 0.4, 14 => 0.5],
+		];
+		$tree = new MrdBallTree(30, 5);
+		$tree->grow(self::dataset([2.0]));
+		$tree->precalculateCoreDistances($oldCoreNeighbors);
+
+		$this->assertSame(INF, $tree->getCoreDistance(0));
 	}
 
 	public function testNodeDistanceToSelf(): void {

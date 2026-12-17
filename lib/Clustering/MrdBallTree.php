@@ -56,15 +56,11 @@ final class MrdBallTree extends BallTree {
 	}
 
 	/**
-	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique|null $queryNode
-	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique|null $referenceNode
+	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique $queryNode
+	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique $referenceNode
 	 * @return float
 	 */
 	public function nodeDistance($queryNode, $referenceNode): float {
-		if ($queryNode === null || $referenceNode === null) {
-			// Defensive: a null (empty) child must not prune the search.
-			return 0.0;
-		}
 		// Use cache to accelerate repeated queries
 		if ($this->nodeIds->contains($queryNode)) {
 			$queryNodeId = $this->nodeIds[$queryNode];
@@ -301,14 +297,24 @@ final class MrdBallTree extends BallTree {
 
 		$labels = $this->dataset->labels();
 
-		if ($oldCoreNeighbors !== null && !empty($oldCoreNeighbors) && count(reset($oldCoreNeighbors)) >= $this->sampleSize) {
+		if ($oldCoreNeighbors !== null && !empty($oldCoreNeighbors)) {
 			// Determine the search radius for core distances based on the largest old
 			// core distance (points father than that cannot shorten the old core distances)
 			$largestOldCoreDistance = 0.0;
 
 			// Utilize old (possibly stale) core distance data
 			foreach ($oldCoreNeighbors as $label => $oldDistances) {
-				$coreDistance = (array_values($oldDistances))[$this->sampleSize - 1];
+				// The fresh path can persist neighbor lists shorter than the
+				// sample size, so check each list instead of only the first.
+				if ($oldDistances === []) {
+					$coreDistance = INF;
+				} else {
+					$values = array_values($oldDistances);
+					sort($values);
+					$coreDistance = count($values) >= $this->sampleSize
+						? $values[$this->sampleSize - 1]
+						: max($values);
+				}
 
 				if ($coreDistance > $largestOldCoreDistance) {
 					$largestOldCoreDistance = $coreDistance;
@@ -327,23 +333,40 @@ final class MrdBallTree extends BallTree {
 
 			foreach ($labels as $label) {
 				[$neighborLabels, $neighborDistances] = $this->cachedRange($label, $largestOldCoreDistance);
-				// TODO: cachedRange may not return $this->sampleSize number of labels.
-				$this->coreNeighborDistances[$label] = array_combine(array_slice($neighborLabels, 0, $this->sampleSize), array_slice($neighborDistances, 0, $this->sampleSize));
-				// cachedRange returns sorted distances. With fewer neighbors than
-				// the sample size use the largest available one, like the fresh
-				// precalculation below; INF only when there are no neighbors.
-				$this->coreDistances[$label] = $neighborDistances[$this->sampleSize - 1]
-					?? ($neighborDistances === [] ? INF : max($neighborDistances));
+				// cachedRange includes the sample itself at distance 0.
+				$neighbors = [];
+				foreach ($neighborLabels as $distanceKey => $neighborLabel) {
+					if ($neighborLabel !== $label) {
+						$neighbors[$neighborLabel] = $neighborDistances[$distanceKey];
+					}
+				}
+				asort($neighbors);
+
+				if (count($neighbors) < $this->sampleSize) {
+					// Fewer neighbors than the sample size are within the old
+					// radius; the true k-th neighbor may lie outside it, so use a
+					// full kNN search instead of underestimating the core distance.
+					[$neighborLabels, $neighborDistances] = $this->getCoreNeighbors($label, false);
+					$neighbors = [];
+					foreach ($neighborLabels as $distanceKey => $neighborLabel) {
+						if ($neighborLabel !== $label) {
+							$neighbors[$neighborLabel] = $neighborDistances[$distanceKey];
+						}
+					}
+					asort($neighbors);
+				}
+
+				$this->coreNeighborDistances[$label] = array_slice($neighbors, 0, $this->sampleSize, true);
+				$this->coreDistances[$label] = $this->coreNeighborDistances[$label] === []
+					? INF
+					: max($this->coreNeighborDistances[$label]);
 
 				// If one of the old vertices is within the update radius of this new vertex,
 				// check whether the old core distance needs to be updated.
-				foreach ($neighborLabels as $distanceKey => $neighborLabel) {
-					if (isset($oldCoreNeighbors[$neighborLabel])) {
-						$newDistance = $neighborDistances[$distanceKey];
-						if ($newDistance < $this->coreDistances[$neighborLabel]) {
-							$this->coreNeighborDistances[$neighborLabel][$label] = $newDistance;
-							$updatedOldCoreLabels[$neighborLabel] = true;
-						}
+				foreach ($neighbors as $neighborLabel => $newDistance) {
+					if (isset($oldCoreNeighbors[$neighborLabel]) && $newDistance < $this->coreDistances[$neighborLabel]) {
+						$this->coreNeighborDistances[$neighborLabel][$label] = $newDistance;
+						$updatedOldCoreLabels[$neighborLabel] = true;
 					}
 				}
 			}

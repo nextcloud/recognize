@@ -212,7 +212,9 @@ final class MstSolver {
 		foreach ($allLabels as $label) {
 			[$coreNeighborLabels, $coreNeighborDistances] = $this->tree->getCoreNeighbors($label);
 
-			$coreDistance = end($coreNeighborDistances);
+			// max(), not end(): neighbor lists shorter than the sample size are
+			// not sorted; getCoreDistance() also uses max().
+			$coreDistance = $coreNeighborDistances === [] ? INF : max($coreNeighborDistances);
 
 			foreach ($coreNeighborLabels as $neighborLabel) {
 				if ($neighborLabel === $label) {
