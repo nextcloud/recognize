@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace OCA\Recognize\Tests\BackgroundJobs;
 
 use OCA\Recognize\BackgroundJobs\ClassifierJob;
+use OCA\Recognize\Db\ContactFaceMapper;
 use OCA\Recognize\Db\QueueFile;
 use OCA\Recognize\Db\QueueMapper;
 use OCA\Recognize\Service\QueueService;
@@ -72,7 +73,7 @@ final class ClassifierJobIntervalTest extends TestCase {
 		$db = $this->createMock(IDBConnection::class);
 		$jobList = $this->createMock(IJobList::class);
 		$dispatcher = $this->createMock(IEventDispatcher::class);
-		$settingsService = new SettingsService($appConfig, $jobList, $dispatcher, $db);
+		$settingsService = new SettingsService($appConfig, $jobList, $dispatcher, $db, new ContactFaceMapper($db));
 		$queue = new QueueService(
 			new QueueMapper($db),
 			$jobList,
