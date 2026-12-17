@@ -254,6 +254,7 @@ final class FsActionService {
 			// collected and queued in batches per model instead of with per-file
 			// existence checks and inserts, flushing every QUEUE_FLUSH_THRESHOLD
 			// files to keep memory bounded for very large subtrees.
+			/** @var array<string,list<QueueFile>> $byModel */
 			$byModel = [];
 			$collected = 0;
 			$flush = function () use (&$byModel, &$collected): void {
