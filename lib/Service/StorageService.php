@@ -53,7 +53,22 @@ final class StorageService {
 		if ($path === '') {
 			return '%';
 		}
-		return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $path) . '/%';
+		return self::escapeLikeWildcards($path) . '/%';
+	}
+
+	private static function escapeLikeWildcards(string $value): string {
+		return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+	}
+
+	/**
+	 * LIKE patterns matching paths inside (or directly under) a folder with the
+	 * given name at any depth, without listing every matching directory.
+	 *
+	 * @return list<string>
+	 */
+	public static function excludedFolderLikePatterns(string $name): array {
+		$escaped = self::escapeLikeWildcards($name);
+		return ['%/' . $escaped . '/%', $escaped . '/%'];
 	}
 
 	/**
@@ -103,7 +118,6 @@ final class StorageService {
 			$ignorePathsImage = $this->ignoreService->getIgnoredDirectories($storageId, Constants::IGNORE_MARKERS_IMAGE);
 			$ignorePathsVideo = $this->ignoreService->getIgnoredDirectories($storageId, Constants::IGNORE_MARKERS_VIDEO);
 			$ignorePathsAudio = $this->ignoreService->getIgnoredDirectories($storageId, Constants::IGNORE_MARKERS_AUDIO);
-			$excludedPaths = $this->ignoreService->getExcludedDirectories($storageId);
 		} catch (Exception $e) {
 			$this->logger->error('Could not fetch ignore files', ['exception' => $e]);
 			return;
@@ -116,15 +130,17 @@ final class StorageService {
 		$qb = new CacheQueryBuilder($this->db->getQueryBuilder(), $this->metadataManager);
 		$ignoreFileidsExpr = [];
 		if (count(array_intersect([ClusteringFaceClassifier::MODEL_NAME, ImagenetClassifier::MODEL_NAME, LandmarksClassifier::MODEL_NAME], $models)) > 0) {
-			$expr = array_map(fn (string $path): string => $qb->expr()->notLike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsImage);
+			// notILike() instead of notLike(): the server only adds the ESCAPE
+			// clause for like()/iLike() on SQLite and Oracle.
+			$expr = array_map(fn (string $path): string => $qb->expr()->notILike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsImage);
 			$ignoreFileidsExpr[] = $qb->expr()->andX($qb->expr()->in('mimetype', $qb->createNamedParameter($imageTypes, IQueryBuilder::PARAM_INT_ARRAY)), ...$expr);
 		}
 		if (in_array(MovinetClassifier::MODEL_NAME, $models)) {
-			$expr = array_map(fn (string $path): string => $qb->expr()->notLike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsVideo);
+			$expr = array_map(fn (string $path): string => $qb->expr()->notILike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsVideo);
 			$ignoreFileidsExpr[] = $qb->expr()->andX($qb->expr()->in('mimetype', $qb->createNamedParameter($videoTypes, IQueryBuilder::PARAM_INT_ARRAY)), ...$expr);
 		}
 		if (in_array(MusicnnClassifier::MODEL_NAME, $models)) {
-			$expr = array_map(fn (string $path): string => $qb->expr()->notLike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsAudio);
+			$expr = array_map(fn (string $path): string => $qb->expr()->notILike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsAudio);
 			$ignoreFileidsExpr[] = $qb->expr()->andX($qb->expr()->in('mimetype', $qb->createNamedParameter($audioTypes, IQueryBuilder::PARAM_INT_ARRAY)), ...$expr);
 		}
 		if (count($ignoreFileidsExpr) === 0) {
@@ -133,9 +149,16 @@ final class StorageService {
 
 		try {
 			$path = $root['path'] === '' ? '' :  $root['path'] . '/';
-			// Excluded folders (#1385) use the same prefix exclusions as the
-			// .nomedia directories and apply to every classifier.
-			$ignoreExprAll = array_map(fn (string $path): string => $qb->expr()->notLike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), array_merge($ignorePathsAll, $excludedPaths));
+			// Excluded folders (#1385) apply to every classifier. Match them by
+			// name segment instead of listing every directory, so excluding a
+			// common folder name (e.g. @eaDir on Synology) does not blow up the
+			// number of query parameters.
+			$ignoreExprAll = array_map(fn (string $path): string => $qb->expr()->notILike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsAll);
+			foreach ($this->ignoreService->getExcludedFolderNames() as $excludedName) {
+				foreach (self::excludedFolderLikePatterns($excludedName) as $pattern) {
+					$ignoreExprAll[] = $qb->expr()->notILike('path', $qb->createNamedParameter($pattern));
+				}
+			}
 
 			$qb->selectFileCache()
 				->whereStorageId($storageId)

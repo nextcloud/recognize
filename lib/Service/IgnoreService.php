@@ -8,9 +8,7 @@ declare(strict_types=1);
 namespace OCA\Recognize\Service;
 
 use OC\Files\Cache\CacheQueryBuilder;
-use OCA\Recognize\Constants;
 use OCP\DB\QueryBuilder\IQueryBuilder;
-use OCP\Files\IMimeTypeLoader;
 use OCP\FilesMetadata\IFilesMetadataManager;
 use OCP\ICache;
 use OCP\ICacheFactory;
@@ -26,7 +24,6 @@ final class IgnoreService {
 		private IDBConnection $db,
 		ICacheFactory $cacheFactory,
 		private IFilesMetadataManager $metadataManager,
-		private IMimeTypeLoader $mimeTypes,
 		private SettingsService $settingsService) {
 		$this->localCache = $cacheFactory->createLocal('recognize-ignored-directories');
 	}
@@ -61,54 +58,6 @@ final class IgnoreService {
 			$this->excludedFolderNames = self::parseExcludedFolderNames($this->settingsService->getSetting('ignore.excludedFolders'));
 		}
 		return $this->excludedFolderNames;
-	}
-
-	/**
-	 * Directories (filecache paths) whose folder name is in the configured
-	 * exclusion list, on the given storage. Only folders match, never files
-	 * that happen to carry an excluded name. The result is merged into the
-	 * same prefix exclusions as the marker directories, so it applies
-	 * recursively and is filtered in SQL before pagination limits.
-	 *
-	 * The CacheQueryBuilder chain is untyped in the OCP stubs, hence the
-	 * Mixed* suppressions (the same reason getIgnoredDirectories() was
-	 * baselined before).
-	 *
-	 * @return list<string>
-	 * @throws \OCP\DB\Exception
-	 * @psalm-suppress MixedMethodCall
-	 * @psalm-suppress MixedAssignment
-	 * @psalm-suppress MixedReturnStatement
-	 */
-	public function getExcludedDirectories(int $storageId): array {
-		$names = $this->getExcludedFolderNames();
-		if ($names === []) {
-			return [];
-		}
-
-		// Deliberately not stored in the shared local cache: unlike marker
-		// files, creating/deleting an excluded folder does not invalidate
-		// it, so a cross-process cache could serve a stale directory list
-		// to crawls. The in-memory cache still covers crawls within this
-		// process (one query per crawl job instead of per page).
-		$cacheKey = $storageId . '-excluded-' . md5(implode(',', $names));
-		if (isset($this->inMemoryCache[$cacheKey])) {
-			return $this->inMemoryCache[$cacheKey];
-		}
-
-		$qb = new CacheQueryBuilder($this->db->getQueryBuilder(), $this->metadataManager);
-		$result = $qb->selectFileCache()
-			->andWhere($qb->expr()->in('name', $qb->createNamedParameter($names, IQueryBuilder::PARAM_STR_ARRAY)))
-			->andWhere($qb->expr()->eq('storage', $qb->createNamedParameter($storageId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('mimetype', $qb->createNamedParameter($this->mimeTypes->getId(Constants::DIRECTORY_FORMATS[0]), IQueryBuilder::PARAM_INT)))
-			->executeQuery();
-		/**
-		 * @var list<array{path: string}> $rows
-		 */
-		$rows = $result->fetchAll();
-		$directories = array_map(static fn ($row): string => $row['path'], $rows);
-		$this->inMemoryCache[$cacheKey] = $directories;
-		return $directories;
 	}
 
 	/**
