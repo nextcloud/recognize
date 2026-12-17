@@ -74,6 +74,9 @@ final class FileListener implements IEventListener {
 						$this->movingFromIgnoredTerritory = false;
 					}
 				} else {
+					// The marker directories may have moved with the folder; make
+					// sure the cache reflects the state before the rename.
+					$this->resetIgnoreCache($event->getSource());
 					$this->movingDirFromIgnoredTerritory = $this->getDirIgnores($event->getSource());
 				}
 				return;
@@ -112,6 +115,10 @@ final class FileListener implements IEventListener {
 						return;
 					}
 				} else {
+					// A folder rename never invalidated the cached ignore paths; clear
+					// it so a moved folder with its own .nomedia marker is still
+					// recognised under the new path (#1204).
+					$this->resetIgnoreCache($event->getTarget());
 					if ($this->movingDirFromIgnoredTerritory !== null && count($this->movingDirFromIgnoredTerritory) !== 0) {
 						$oldIgnores = $this->movingDirFromIgnoredTerritory;
 						$newIgnores = $this->getDirIgnores($event->getTarget());
@@ -229,6 +236,11 @@ final class FileListener implements IEventListener {
 			return;
 		}
 		if (preg_match('#^/[^/]*?/files($|/)#', $node->getPath()) !== 1 && preg_match('#^/groupfolders/#', $node->getPath()) !== 1) {
+			return;
+		}
+		if ($this->ignoreService->isExcludedFolderPath($node->getInternalPath())) {
+			// Do not create fs_action rows for files in excluded folders
+			// (e.g. huge .zfs/.recycle/.eaDir trees); they are discarded later.
 			return;
 		}
 		$owner = $node->getOwner();

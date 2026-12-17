@@ -260,6 +260,31 @@ final class SettingsService {
 					break;
 			}
 		}
+		if ($key === 'ignore.excludedFolders' && $oldValue !== null) {
+			$removedNames = array_diff(
+				IgnoreService::parseExcludedFolderNames($oldValue),
+				IgnoreService::parseExcludedFolderNames($value),
+			);
+			if ($removedNames !== []) {
+				// Files skipped while their folder name was excluded must be
+				// picked up again by a crawl of the enabled models.
+				$enabledModels = [];
+				foreach ([
+					ClusteringFaceClassifier::MODEL_NAME,
+					ImagenetClassifier::MODEL_NAME,
+					LandmarksClassifier::MODEL_NAME,
+					MovinetClassifier::MODEL_NAME,
+					MusicnnClassifier::MODEL_NAME,
+				] as $model) {
+					if ($this->getSetting($model . '.enabled') === 'true') {
+						$enabledModels[] = $model;
+					}
+				}
+				if ($enabledModels !== []) {
+					$this->jobList->add(SchedulerJob::class, ['models' => $enabledModels]);
+				}
+			}
+		}
 		$lazy = false;
 		if (in_array($key, self::LAZY_SETTINGS, true)) {
 			$lazy = true;
