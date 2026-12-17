@@ -147,16 +147,8 @@ final class FaceRoot implements ICollection, IMoveTarget {
 			if ($sourceNode->getFaceDetection()->getUserId() !== $this->user->getUID()) {
 				throw new Forbidden('Not allowed to move face detections of other users');
 			}
-			// Listing entities may not carry the face vector; reload the full
-			// detection before updating it, so the vector is never
-			// overwritten with null.
-			try {
-				$detection = $this->detectionMapper->find($sourceNode->getFaceDetection()->getId());
-			} catch (DoesNotExistException $e) {
-				throw new NotFound('Face detection not found');
-			}
-			$detection->setClusterId($this->cluster->getId());
-			$this->detectionMapper->update($detection);
+			$sourceNode->getFaceDetection()->setClusterId($this->cluster->getId());
+			$this->detectionMapper->update($sourceNode->getFaceDetection());
 			return true;
 		}
 		throw new Forbidden('Not a photo with a detected face, you can only move photos from the faces collection or the unassigned-faces here');
