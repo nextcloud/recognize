@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 namespace OCA\Recognize\Tests\Settings;
 
+use OCA\Recognize\Db\ContactFaceMapper;
 use OCA\Recognize\Service\SettingsService;
 use OCA\Recognize\Settings\AdminSettings;
 use OCP\App\IAppManager;
@@ -97,6 +98,7 @@ final class AdminSettingsTest extends TestCase {
 			$this->createMock(IJobList::class),
 			$this->createMock(IEventDispatcher::class),
 			$db,
+			new ContactFaceMapper($db),
 		);
 	}
 }
