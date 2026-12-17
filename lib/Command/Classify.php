@@ -20,6 +20,7 @@ use OCA\Recognize\Service\StorageService;
 use OCA\Recognize\Service\TagManager;
 use OCP\Files\Config\ICachedMountInfo;
 use OCP\Files\Config\IUserMountCache;
+use OCP\Files\StorageNotAvailableException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Exception\ExceptionInterface;
 use Symfony\Component\Console\Input\ArrayInput;
@@ -89,48 +90,55 @@ final class Classify extends Command {
 		foreach ($this->storageService->getMounts() as $mount) {
 			$this->logger->info('Processing storage ' . $mount['storage_id'] . ' with root ID ' . $mount['override_root']);
 
-			// Setup Filesystem for a users that can access this mount
-			$mounts = array_values(array_filter($this->userMountCache->getMountsForStorageId($mount['storage_id']), function (ICachedMountInfo $mountInfo) use ($mount) {
-				return $mountInfo->getRootId() === $mount['root_id'];
-			}));
-			if (count($mounts) > 0) {
-				\OC_Util::setupFS($mounts[0]->getUser()->getUID());
+			try {
+				// Setup Filesystem for a users that can access this mount
+				$mounts = array_values(array_filter($this->userMountCache->getMountsForStorageId($mount['storage_id']), function (ICachedMountInfo $mountInfo) use ($mount) {
+					return $mountInfo->getRootId() === $mount['root_id'];
+				}));
+				if (count($mounts) > 0) {
+					\OC_Util::setupFS($mounts[0]->getUser()->getUID());
+				}
+
+				$lastFileId = 0;
+				do {
+					$files = iterator_to_array(
+						$this->storageService->getFilesInMount($mount['storage_id'], $mount['override_root'], $models, $lastFileId),
+						false
+					);
+					$i = count($files);
+					// Fetch the processed tag state of the whole page with a single query
+					$fileIds = array_map(static fn (array $file): string => (string)$file['fileid'], $files);
+					$processedFileIds = $input->getOption('retry') && count($fileIds) > 0
+						? array_fill_keys($this->tagManager->getProcessedFileIds($fileIds), true)
+						: [];
+					$queues = $this->queueBuilder->build($files, $processedFileIds, $models, $mount['storage_id'], $mount['root_id']);
+					if ($i > 0) {
+						$lastFileId = $files[$i - 1]['fileid'];
+					}
+
+					foreach ($this->classifiers as $modelName => $classifier) {
+						if (!in_array($modelName, $models)) {
+							continue;
+						}
+						try {
+							$classifier->setMaxExecutionTime(0);
+							$classifier->classify($queues[$modelName]);
+						} catch (Exception $e) {
+							$this->logger->warning($e->getMessage(), ['exception' => $e]);
+						} catch (\RuntimeException $e) {
+							$this->logger->info('Temporary error while running ' . $modelName . 'classifier', ['exception' => $e]);
+						} catch (StorageNotAvailableException $e) {
+							$this->logger->info('Storage not available while running ' . $modelName . 'classifier', ['exception' => $e]);
+						} catch (\ErrorException $e) {
+							$this->logger->info('Error while running ' . $modelName . 'classifier', ['exception' => $e]);
+						}
+					}
+				} while ($i > 0);
+			} catch (StorageNotAvailableException $e) {
+				$this->logger->warning('Storage ' . $mount['storage_id'] . ' is not available, skipping', ['exception' => $e]);
+			} finally {
+				\OC_Util::tearDownFS();
 			}
-
-			$lastFileId = 0;
-			do {
-				$files = iterator_to_array(
-					$this->storageService->getFilesInMount($mount['storage_id'], $mount['override_root'], $models, $lastFileId),
-					false
-				);
-				$i = count($files);
-				// Fetch the processed tag state of the whole page with a single query
-				$fileIds = array_map(static fn (array $file): string => (string)$file['fileid'], $files);
-				$processedFileIds = $input->getOption('retry') && count($fileIds) > 0
-					? array_fill_keys($this->tagManager->getProcessedFileIds($fileIds), true)
-					: [];
-				$queues = $this->queueBuilder->build($files, $processedFileIds, $models, $mount['storage_id'], $mount['root_id']);
-				if ($i > 0) {
-					$lastFileId = $files[$i - 1]['fileid'];
-				}
-
-				foreach ($this->classifiers as $modelName => $classifier) {
-					if (!in_array($modelName, $models)) {
-						continue;
-					}
-					try {
-						$classifier->setMaxExecutionTime(0);
-						$classifier->classify($queues[$modelName]);
-					} catch (Exception $e) {
-						$this->logger->warning($e->getMessage(), ['exception' => $e]);
-					} catch (\RuntimeException $e) {
-						$this->logger->info('Temporary error while running ' . $modelName . 'classifier', ['exception' => $e]);
-					} catch (\ErrorException $e) {
-						$this->logger->info('Error while running ' . $modelName . 'classifier', ['exception' => $e]);
-					}
-				}
-			} while ($i > 0);
-			\OC_Util::tearDownFS();
 		}
 		return 0;
 	}
