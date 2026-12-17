@@ -296,6 +296,7 @@ jobs:
         if: steps.clustering-cache.outputs.cache-hit != 'true'
         run: |
           ./occ upgrade # in case server master has new migrations in the meantime
+          ./occ migrations:migrate recognize latest
           ./occ recognize:cluster-faces -b 10000
           ./occ recognize:cluster-faces -b 10000
           ./occ recognize:cluster-faces -b 10000
@@ -373,6 +374,7 @@ jobs:
           # On a clustering cache hit "Run clustering" was skipped, so this database has no clusters yet
           if [ '${{ steps.clustering-cache.outputs.cache-hit }}' = 'true' ]; then
             ./occ upgrade
+            ./occ migrations:migrate recognize latest
             for i in $(seq 1 6); do ./occ recognize:cluster-faces -b 10000; done
           fi
           apps/${{ env.APP_NAME }}/tests/contact-linking-e2e.sh setup contact-photos
@@ -815,6 +817,7 @@ jobs:
         if: steps.clustering-cache.outputs.cache-hit != 'true'
         run: |
           ./occ upgrade # in case server master has new migrations in the meantime
+          ./occ migrations:migrate recognize latest
           ./occ recognize:cluster-faces -b 10000
           ./occ recognize:cluster-faces -b 10000
           ./occ recognize:cluster-faces -b 10000
@@ -893,6 +896,7 @@ jobs:
           # On a clustering cache hit "Run clustering" was skipped, so this database has no clusters yet
           if [ '${{ steps.clustering-cache.outputs.cache-hit }}' = 'true' ]; then
             ./occ upgrade
+            ./occ migrations:migrate recognize latest
             for i in $(seq 1 6); do ./occ recognize:cluster-faces -b 10000; done
           fi
           CONTACTS=$(ls contact-photos/*.jpg | wc -l)
