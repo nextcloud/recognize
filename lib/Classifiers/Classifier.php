@@ -99,7 +99,15 @@ abstract class Classifier {
 					}
 					continue;
 				}
-				$path = $this->getConvertedFilePath($file);
+				try {
+					$path = $this->getConvertedFilePath($file);
+				} catch (\OCA\Recognize\Exception\Exception $e) {
+					// The preview provider failed for a temporary reason (e.g.
+					// Imaginary unreachable or OOM): keep the file in the queue
+					// so it can be retried on the next run.
+					$this->logger->warning('Could not convert ' . $file->getId() . ' for classification, will retry: ' . $e->getMessage());
+					continue;
+				}
 				if ($path === null) {
 					// Neither the preview manager nor GD could provide the file in a
 					// classifier-compatible format (e.g. TIFF or HEIC without a
@@ -372,11 +380,13 @@ abstract class Classifier {
 			return $path;
 		}
 
+		$providerFailed = false;
 		if ($this->previewProvider->isAvailable($file)) {
 			try {
 				$this->logger->debug('generating preview of ' . $file->getId() . ' with dimension ' . self::TEMP_FILE_DIMENSION . ' using nextcloud preview manager');
 				return $this->generatePreviewWithProvider($file);
 			} catch (\Throwable $e) {
+				$providerFailed = true;
 				$this->logger->warning('Failed to generate preview of ' . $file->getId() . ' with dimension ' . self::TEMP_FILE_DIMENSION . ' with nextcloud preview manager: ' . $e->getMessage());
 			}
 		}
@@ -386,7 +396,7 @@ abstract class Classifier {
 		// the original file on to the classifiers makes them fail per file.
 		// The extension probes are guarded so a PHP build without ext-exif or
 		// ext-gd degrades to skipping the file instead of aborting the batch.
-		$imageType = function_exists('exif_imagetype') ? @exif_imagetype($path) : false;
+		$imageType = self::detectImageType($path);
 		if ($imageType !== false && self::gdCanDecodeImageType($imageType)) {
 			try {
 				$this->logger->debug('generating preview of ' . $file->getId() . ' with dimension ' . self::TEMP_FILE_DIMENSION . ' using gdlib');
@@ -407,7 +417,35 @@ abstract class Classifier {
 			return $path;
 		}
 
+		if ($providerFailed) {
+			// The preview provider failed temporarily and there is no GD
+			// fallback for this format: throw so the caller keeps the file in
+			// the queue for a retry instead of dropping it permanently.
+			throw new \OCA\Recognize\Exception\Exception('Could not generate a preview for ' . $file->getId() . '; will retry');
+		}
+
 		return null;
+	}
+
+	/**
+	 * Detect the image type without requiring ext-exif. Falls back to
+	 * getimagesize(), which is part of ext-standard and works with or without
+	 * GD/EXIF.
+	 */
+	private static function detectImageType(string $path): int|false {
+		if (function_exists('exif_imagetype')) {
+			$type = @exif_imagetype($path);
+			if ($type !== false) {
+				return $type;
+			}
+		}
+		if (function_exists('getimagesize')) {
+			$info = @getimagesize($path);
+			if (is_array($info) && isset($info[2]) && is_int($info[2])) {
+				return $info[2];
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -515,7 +553,7 @@ abstract class Classifier {
 			throw new \OCA\Recognize\Exception\Exception('Could not copy preview file to temp folder');
 		}
 
-		$imagetype = exif_imagetype($tmpname);
+		$imagetype = self::detectImageType($tmpname);
 
 		if (in_array($imagetype, [IMAGETYPE_WEBP, IMAGETYPE_AVIF, false])) { // To troubleshoot if it is a webp or avif.
 			$imageString = file_get_contents($tmpname);
@@ -526,6 +564,7 @@ abstract class Classifier {
 			if ($previewImage === false) {
 				throw new \OCA\Recognize\Exception\Exception('Could not load preview file from temp folder');
 			}
+			$previewImage = $this->flattenOntoWhite($previewImage);
 			$use_gd_quality = (int)\OCP\Server::get(IConfig::class)->getSystemValue('recognize.preview.quality', '100');
 			if (imagejpeg($previewImage, $tmpname, $use_gd_quality) === false) {
 				imagedestroy($previewImage);
@@ -567,15 +606,20 @@ abstract class Classifier {
 		$maxHeight = (float) self::TEMP_FILE_DIMENSION;
 
 		if ($forceConvert || $width > $maxWidth || $height > $maxHeight) {
-			$aspectRatio = (float) ($width / $height);
-			if ($width > $height) {
-				$newWidth = $maxWidth;
-				$newHeight = $maxWidth / $aspectRatio;
-			} else {
-				$newHeight = $maxHeight;
-				$newWidth = $maxHeight * $aspectRatio;
+			// Never upscale: small images that only need transcoding keep
+			// their dimensions and are just re-encoded as JPEG.
+			$scale = min(1.0, $maxWidth / $width, $maxHeight / $height);
+			$newWidth = max(1, (int)round($width * $scale));
+			$newHeight = max(1, (int)round($height * $scale));
+			$scaled = imagescale($image, $newWidth, $newHeight);
+			if ($scaled === false) {
+				imagedestroy($image);
+				throw new \OCA\Recognize\Exception\Exception('Could not scale image for preview with gdlib');
 			}
-			$previewImage = imagescale($image, (int)$newWidth, (int)$newHeight);
+			imagedestroy($image);
+			// Flatten transparency onto white so transparent WebP/PNG areas
+			// do not turn black when encoded as JPEG.
+			$previewImage = $this->flattenOntoWhite($scaled);
 		} else {
 			return $path;
 		}
@@ -589,13 +633,35 @@ abstract class Classifier {
 
 		$use_gd_quality = (int)\OCP\Server::get(IConfig::class)->getSystemValue('recognize.preview.quality', '100');
 		if (imagejpeg($previewImage, $tmpname, $use_gd_quality) === false) {
-			imagedestroy($image);
 			imagedestroy($previewImage);
 			throw new \OCA\Recognize\Exception\Exception('Could not copy preview file to temp folder');
 		}
-		imagedestroy($image);
 		imagedestroy($previewImage);
 
 		return $tmpname;
+	}
+
+	/**
+	 * Copy an image onto a white truecolor canvas so alpha channel areas are
+	 * white instead of black after imagejpeg(). The source image is destroyed.
+	 *
+	 * @param \GdImage $image
+	 * @return \GdImage
+	 */
+	private function flattenOntoWhite($image) {
+		$width = imagesx($image);
+		$height = imagesy($image);
+		$canvas = imagecreatetruecolor($width, $height);
+		if ($canvas === false) {
+			return $image;
+		}
+		$white = imagecolorallocate($canvas, 255, 255, 255);
+		if ($white !== false) {
+			imagefill($canvas, 0, 0, $white);
+		}
+		imagealphablending($canvas, true);
+		imagecopyresampled($canvas, $image, 0, 0, 0, 0, $width, $height, $width, $height);
+		imagedestroy($image);
+		return $canvas;
 	}
 }
