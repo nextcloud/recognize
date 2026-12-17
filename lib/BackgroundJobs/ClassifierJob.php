@@ -17,6 +17,7 @@ use OCP\BackgroundJob\TimedJob;
 use OCP\DB\Exception;
 use OCP\Files\Config\ICachedMountInfo;
 use OCP\Files\Config\IUserMountCache;
+use OCP\Files\StorageNotAvailableException;
 use Psr\Log\LoggerInterface;
 
 abstract class ClassifierJob extends TimedJob {
@@ -72,7 +73,12 @@ abstract class ClassifierJob extends TimedJob {
 			return $mount->getRootId() === $rootId;
 		}));
 		if (count($mounts) > 0) {
-			\OC_Util::setupFS($mounts[0]->getUser()->getUID());
+			try {
+				\OC_Util::setupFS($mounts[0]->getUser()->getUID());
+			} catch (StorageNotAvailableException $e) {
+				$this->logger->warning('Storage '.$storageId.' is not available, retrying on next run', ['exception' => $e]);
+				return;
+			}
 		}
 
 		try {
@@ -80,6 +86,8 @@ abstract class ClassifierJob extends TimedJob {
 			$this->classify($files);
 		} catch (\RuntimeException $e) {
 			$this->logger->warning('Temporary problem with ' . $model . ' classifier, trying again soon', ['exception' => $e]);
+		} catch (StorageNotAvailableException $e) {
+			$this->logger->warning('Storage '.$storageId.' became unavailable, trying again soon', ['exception' => $e]);
 		} catch (\ErrorException $e) {
 			$this->settingsService->setSetting($model.'.status', 'false');
 			$this->logger->warning('Problem with ' . $model . ' classifier', ['exception' => $e]);
