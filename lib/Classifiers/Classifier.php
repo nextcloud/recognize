@@ -22,6 +22,7 @@ use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
+use OCP\Files\StorageNotAvailableException;
 use OCP\IConfig;
 use OCP\IPreview;
 use OCP\ITempManager;
@@ -74,39 +75,53 @@ abstract class Classifier {
 		$processedFiles = [];
 		$fileNames = [];
 		$startTime = time();
-		foreach ($queueFiles as $queueFile) {
-			if ($this->maxExecutionTime > 0 && time() - $startTime > $this->maxExecutionTime) {
-				return;
-			}
-			$file = $this->rootFolder->getFirstNodeById($queueFile->getFileId());
-			if ($file === null) {
+		try {
+			foreach ($queueFiles as $queueFile) {
+				if ($this->maxExecutionTime > 0 && time() - $startTime > $this->maxExecutionTime) {
+					return;
+				}
 				try {
-					$this->logger->debug('removing '.$queueFile->getFileId().' from '.$model.' queue because it couldn\'t be found');
-					$this->queue->removeFromQueue($model, $queueFile);
-				} catch (Exception $e) {
-					$this->logger->warning($e->getMessage(), ['exception' => $e]);
-				}
-				continue;
-			}
-			try {
-				if ($file->getSize() == 0) {
-					$this->logger->debug('File is empty: ' . $file->getPath());
-					try {
-						$this->logger->debug('removing ' . $queueFile->getFileId() . ' from ' . $model . ' queue');
-						$this->queue->removeFromQueue($model, $queueFile);
-					} catch (Exception $e) {
-						$this->logger->warning($e->getMessage(), ['exception' => $e]);
+					$file = $this->rootFolder->getFirstNodeById($queueFile->getFileId());
+					if ($file === null) {
+						try {
+							$this->logger->debug('removing '.$queueFile->getFileId().' from '.$model.' queue because it couldn\'t be found');
+							$this->queue->removeFromQueue($model, $queueFile);
+						} catch (Exception $e) {
+							$this->logger->warning($e->getMessage(), ['exception' => $e]);
+						}
+						continue;
 					}
-					continue;
-				}
-				$path = $this->getConvertedFilePath($file);
-				if (in_array($model, [ImagenetClassifier::MODEL_NAME, LandmarksClassifier::MODEL_NAME, ClusteringFaceClassifier::MODEL_NAME], true)) {
-					// Check file data size
-					$filesize = filesize($path);
-					if ($filesize !== false) {
-						$filesizeMb = $filesize / (1024 * 1024);
-						if ($filesizeMb > 8) {
-							$this->logger->debug('File is too large for classifier: ' . $file->getPath());
+					if ($file->getSize() == 0) {
+						$this->logger->debug('File is empty: ' . $file->getPath());
+						try {
+							$this->logger->debug('removing ' . $queueFile->getFileId() . ' from ' . $model . ' queue');
+							$this->queue->removeFromQueue($model, $queueFile);
+						} catch (Exception $e) {
+							$this->logger->warning($e->getMessage(), ['exception' => $e]);
+						}
+						continue;
+					}
+					$path = $this->getConvertedFilePath($file);
+					if (in_array($model, [ImagenetClassifier::MODEL_NAME, LandmarksClassifier::MODEL_NAME, ClusteringFaceClassifier::MODEL_NAME], true)) {
+						// Check file data size
+						$filesize = filesize($path);
+						if ($filesize !== false) {
+							$filesizeMb = $filesize / (1024 * 1024);
+							if ($filesizeMb > 8) {
+								$this->logger->debug('File is too large for classifier: ' . $file->getPath());
+								try {
+									$this->logger->debug('removing ' . $queueFile->getFileId() . ' from ' . $model . ' queue');
+									$this->queue->removeFromQueue($model, $queueFile);
+								} catch (Exception $e) {
+									$this->logger->warning($e->getMessage(), ['exception' => $e]);
+								}
+								continue;
+							}
+						}
+						// Check file dimensions
+						$dimensions = @getimagesize($path);
+						if (isset($dimensions) && $dimensions !== false && ($dimensions[0] > 1024 || $dimensions[1] > 1024)) {
+							$this->logger->debug('File dimensions are too large for classifier: ' . $file->getPath());
 							try {
 								$this->logger->debug('removing ' . $queueFile->getFileId() . ' from ' . $model . ' queue');
 								$this->queue->removeFromQueue($model, $queueFile);
@@ -116,39 +131,36 @@ abstract class Classifier {
 							continue;
 						}
 					}
-					// Check file dimensions
-					$dimensions = @getimagesize($path);
-					if (isset($dimensions) && $dimensions !== false && ($dimensions[0] > 1024 || $dimensions[1] > 1024)) {
-						$this->logger->debug('File dimensions are too large for classifier: ' . $file->getPath());
-						try {
-							$this->logger->debug('removing ' . $queueFile->getFileId() . ' from ' . $model . ' queue');
-							$this->queue->removeFromQueue($model, $queueFile);
-						} catch (Exception $e) {
-							$this->logger->warning($e->getMessage(), ['exception' => $e]);
-						}
-						continue;
+					$paths[] = $path;
+					$processedFiles[] = $queueFile;
+					$fileNames[] = $file->getPath();
+				} catch (NotFoundException|InvalidPathException $e) {
+					$this->logger->warning('Could not find file', ['exception' => $e]);
+					try {
+						$this->queue->removeFromQueue($model, $queueFile);
+					} catch (Exception $e) {
+						$this->logger->warning($e->getMessage(), ['exception' => $e]);
 					}
+					continue;
+				} catch (GenericEncryptionException $e) {
+					$this->logger->warning('Could not load encrypted file', ['exception' => $e]);
+					try {
+						$this->queue->removeFromQueue($model, $queueFile);
+					} catch (Exception $e) {
+						$this->logger->warning($e->getMessage(), ['exception' => $e]);
+					}
+					continue;
+				} catch (StorageNotAvailableException $e) {
+					// The storage may be unavailable only temporarily: the file
+					// stays queued for a later run but must not block the batch
+					$this->logger->warning('Storage not available, skipping file '.$queueFile->getFileId(), ['exception' => $e]);
+					continue;
 				}
-				$paths[] = $path;
-				$processedFiles[] = $queueFile;
-				$fileNames[] = $file->getPath();
-			} catch (NotFoundException|InvalidPathException $e) {
-				$this->logger->warning('Could not find file', ['exception' => $e]);
-				try {
-					$this->queue->removeFromQueue($model, $queueFile);
-				} catch (Exception $e) {
-					$this->logger->warning($e->getMessage(), ['exception' => $e]);
-				}
-				continue;
-			} catch (GenericEncryptionException $e) {
-				$this->logger->warning('Could not load encrypted file', ['exception' => $e]);
-				try {
-					$this->queue->removeFromQueue($model, $queueFile);
-				} catch (Exception $e) {
-					$this->logger->warning($e->getMessage(), ['exception' => $e]);
-				}
-				continue;
 			}
+		} catch (\Throwable $e) {
+			// Temp files created for earlier files of the batch must not leak
+			$this->cleanUpTmpFiles();
+			throw $e;
 		}
 
 		if (count($paths) === 0) {
