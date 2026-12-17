@@ -133,13 +133,15 @@ final class FaceClusterAnalyzer {
 
 		$numberOfClusteredDetections = 0;
 		$clusters = $hdbscan->predict($this->minClusterSeparation, $this->maxClusterEdgeLength);
+		$skippedDetectionKeys = [];
 
 		foreach ($clusters as $flatCluster) {
 			/** @var int[] $detectionKeys */
 			$detectionKeys = array_keys($flatCluster->getClusterVertices());
+			$detectionKeySet = array_flip($detectionKeys);
 
-			$clusterDetections = array_filter($detections, function ($key) use ($detectionKeys) {
-				return isset($detectionKeys[$key]);
+			$clusterDetections = array_filter($detections, function ($key) use ($detectionKeySet) {
+				return isset($detectionKeySet[(int)$key]);
 			}, ARRAY_FILTER_USE_KEY);
 			$clusterCentroid = self::calculateCentroidOfDetections($clusterDetections);
 			$votes = [];
@@ -166,6 +168,12 @@ final class FaceClusterAnalyzer {
 				// (e.g. -1 for unassigned, or deleted after the snapshot): skip this
 				// cluster instead of dividing by an unknown count or resurrecting it.
 				$this->logger->warning('ClusterDebug: Skipping cluster whose votes refer to a cluster that no longer exists');
+				foreach ($detectionKeys as $detectionKey) {
+					if ($detectionKey < count($unclusteredDetections)) {
+						// Leave these detections unclustered (NULL) so a later run retries them.
+						$skippedDetectionKeys[$detectionKey] = true;
+					}
+				}
 				continue;
 			}
 			$oldClusterId = $resolution['clusterId'];
@@ -179,6 +187,11 @@ final class FaceClusterAnalyzer {
 						// find() looks up by id only; never attach this user's
 						// detections to another user's cluster.
 						$this->logger->warning('ClusterDebug: Cluster ' . $oldClusterId . ' belongs to another user, skipping it');
+						foreach ($detectionKeys as $detectionKey) {
+							if ($detectionKey < count($unclusteredDetections)) {
+								$skippedDetectionKeys[$detectionKey] = true;
+							}
+						}
 						continue;
 					}
 				} catch (DoesNotExistException $e) {
@@ -186,6 +199,11 @@ final class FaceClusterAnalyzer {
 					// skip only this cluster instead of aborting the whole batch,
 					// and do not resurrect the deleted person as a new cluster.
 					$this->logger->warning('ClusterDebug: Cluster ' . $oldClusterId . ' no longer exists, skipping it', ['exception' => $e]);
+					foreach ($detectionKeys as $detectionKey) {
+						if ($detectionKey < count($unclusteredDetections)) {
+							$skippedDetectionKeys[$detectionKey] = true;
+						}
+					}
 					continue;
 				}
 			} elseif ($overlap < $this->maxOverlapNewCluster) {
@@ -223,9 +241,10 @@ final class FaceClusterAnalyzer {
 
 		$this->logger->debug('ClusterDebug: Clustering complete. Total num of clustered detections: ' . $numberOfClusteredDetections);
 
-		foreach ($unclusteredDetections as $detection) {
-			if ($detection->getClusterId() === null) {
-				// This detection was run through clustering but wasn't assigned to any cluster
+		foreach ($unclusteredDetections as $detectionKey => $detection) {
+			if ($detection->getClusterId() === null && !isset($skippedDetectionKeys[(int)$detectionKey])) {
+				// This detection was run through clustering but wasn't assigned to any cluster.
+				// Detections of skipped clusters stay NULL so the next run retries them.
 				$detection->setClusterId(-1);
 				$this->faceDetections->update($detection);
 			}
