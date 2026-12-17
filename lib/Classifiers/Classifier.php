@@ -441,7 +441,7 @@ abstract class Classifier {
 		}
 		if (function_exists('getimagesize')) {
 			$info = @getimagesize($path);
-			if (is_array($info) && isset($info[2]) && is_int($info[2])) {
+			if ($info !== false) {
 				return $info[2];
 			}
 		}
@@ -645,10 +645,8 @@ abstract class Classifier {
 	 * Copy an image onto a white truecolor canvas so alpha channel areas are
 	 * white instead of black after imagejpeg(). The source image is destroyed.
 	 *
-	 * @param \GdImage $image
-	 * @return \GdImage
 	 */
-	private function flattenOntoWhite($image) {
+	private function flattenOntoWhite(\GdImage $image): \GdImage {
 		$width = imagesx($image);
 		$height = imagesy($image);
 		$canvas = imagecreatetruecolor($width, $height);
