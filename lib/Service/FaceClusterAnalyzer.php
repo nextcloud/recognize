@@ -184,6 +184,7 @@ final class FaceClusterAnalyzer {
 				continue;
 			}
 
+			$addedToCluster = false;
 			foreach ($detectionKeys as $detectionKey) {
 				if ($detectionKey >= count($unclusteredDetections)) {
 					// This is a sampled, already clustered detection, ignore.
@@ -201,7 +202,15 @@ final class FaceClusterAnalyzer {
 				}
 
 				$this->faceDetections->assocWithCluster($unclusteredDetections[$detectionKey], $cluster);
+				$addedToCluster = true;
 				$numberOfClusteredDetections += 1;
+			}
+			if ($addedToCluster && $cluster->getPreviewDetectionId() !== null) {
+				// A newly clustered face may be a better preview; clear the
+				// stored reference so the next read picks the best face again.
+				$cluster->setPreviewDetectionId(null);
+				$this->faceClusters->update($cluster);
+				$this->faceDetections->invalidatePreviewDetectionCache($cluster->getId());
 			}
 		}
 

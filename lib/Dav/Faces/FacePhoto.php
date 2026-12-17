@@ -51,9 +51,9 @@ class FacePhoto implements IFile {
 	#[Override]
 	public function delete(): void {
 		// Listing entities may not carry the face vector; reload the full
-		// detection before computing with it and updating it, so the vector
-		// is never overwritten with null. This is a write path, so the
-		// extra primary-key lookup does not affect listing performance.
+		// detection because the centroid calculation below calls getVector().
+		// This is a write path, so the extra primary-key lookup does not
+		// affect listing performance.
 		try {
 			$this->faceDetection = $this->detectionMapper->find($this->faceDetection->getId());
 		} catch (DoesNotExistException $e) {
