@@ -18,6 +18,7 @@ use OCA\Recognize\Classifiers\Images\ImagenetClassifier;
 use OCA\Recognize\Classifiers\Images\LandmarksClassifier;
 use OCA\Recognize\Classifiers\TaskProcessing\ImageFaceRecognitionClassifier;
 use OCA\Recognize\Classifiers\Video\MovinetClassifier;
+use OCA\Recognize\Db\ContactFaceMapper;
 use OCA\Recognize\Exception\Exception;
 use OCP\AppFramework\Services\IAppConfig;
 use OCP\BackgroundJob\IJobList;
@@ -43,6 +44,7 @@ final class SettingsService {
 		'imagenet.enabled' => 'false',
 		'landmarks.enabled' => 'false',
 		'faces.enabled' => 'false',
+		'faces.contactLinking' => 'true',
 		'musicnn.enabled' => 'false',
 		'movinet.enabled' => 'false',
 		'taskprocessing.enabled' => '',
@@ -128,12 +130,14 @@ final class SettingsService {
 	private IJobList $jobList;
 	private IEventDispatcher $eventDispatcher;
 	private IDBConnection $db;
+	private ContactFaceMapper $contactFaceMapper;
 
-	public function __construct(IAppConfig $config, IJobList $jobList, IEventDispatcher $eventDispatcher, IDBConnection $db) {
+	public function __construct(IAppConfig $config, IJobList $jobList, IEventDispatcher $eventDispatcher, IDBConnection $db, ContactFaceMapper $contactFaceMapper) {
 		$this->config = $config;
 		$this->jobList = $jobList;
 		$this->eventDispatcher = $eventDispatcher;
 		$this->db = $db;
+		$this->contactFaceMapper = $contactFaceMapper;
 	}
 
 	/**
@@ -263,6 +267,15 @@ final class SettingsService {
 			$lazy = true;
 		}
 		$this->config->setAppValueString($key, $value, lazy: $lazy);
+
+		// The faces found in contact photos are only kept while contacts are being linked
+		if (($key === ClusteringFaceClassifier::MODEL_NAME . '.enabled' || $key === 'faces.contactLinking') && $value !== 'true') {
+			try {
+				$this->contactFaceMapper->deleteAll();
+			} catch (DBException $e) {
+				throw new Exception('Could not delete the faces found in contact photos', 0, $e);
+			}
+		}
 
 		// The admin UI saves all settings at once, so only actual changes are logged
 		if ($isConfiguration && $oldValue !== $value) {
