@@ -123,11 +123,27 @@ final class FaceDetectionMapper extends QBMapper {
 	}
 
 	/**
+	 * The largest faces of a cluster, by area.
+	 *
+	 * @throws \OCP\DB\Exception
+	 * @return list<\OCA\Recognize\Db\FaceDetection>
+	 */
+	public function findLargestByClusterId(int $clusterId, int $limit): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(FaceDetection::$columns)
+			->from('recognize_face_detections')
+			->where($qb->expr()->eq('cluster_id', $qb->createPositionalParameter($clusterId)))
+			->orderBy($qb->createFunction('width * height'), 'DESC')
+			->addOrderBy('id', 'ASC')
+			->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
+
+	/**
 	 * Like findByClusterId(), but without the face vector column. For DAV
 	 * listings, where only ids and geometry are needed; the vector is by far
-	 * the largest column. Callers must reload the full detection (find())
-	 * before computing with the vector or updating the entity, whose
-	 * vector would otherwise be overwritten with null.
+	 * the largest column. Callers that need the vector (e.g. for centroid
+	 * calculations) must reload the full detection with find().
 	 *
 	 * @param int $clusterId
 	 * @return list<\OCA\Recognize\Db\FaceDetection>
@@ -498,29 +514,6 @@ final class FaceDetectionMapper extends QBMapper {
 	 */
 	public function invalidatePreviewDetectionCache(int $clusterId): void {
 		unset($this->previewDetectionsByCluster[$clusterId]);
-	}
-
-	/**
-	 * Cursor-paginated detections of a cluster, ordered by id. For API
-	 * consumers that must not materialize a whole person at once; the DAV
-	 * collections keep enumerating all members (SabreDAV contract) through
-	 * findByClusterIdWithoutFaceVector(). Like that method, the face vector
-	 * is not loaded. The limit is clamped so interactive callers cannot
-	 * request unbounded result sets.
-	 *
-	 * @param int $afterId Only detections with a larger id are returned (0 = from the start)
-	 * @return list<\OCA\Recognize\Db\FaceDetection>
-	 * @throws \OCP\DB\Exception
-	 */
-	public function findByClusterIdPaginated(int $clusterId, int $afterId = 0, int $limit = 100) : array {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select(array_values(array_diff(FaceDetection::$columns, ['face_vector'])))
-			->from('recognize_face_detections')
-			->where($qb->expr()->eq('cluster_id', $qb->createPositionalParameter($clusterId)))
-			->andWhere($qb->expr()->gt('id', $qb->createPositionalParameter($afterId, IQueryBuilder::PARAM_INT)))
-			->orderBy('id', 'ASC')
-			->setMaxResults(max(1, min(1000, $limit)));
-		return $this->findEntities($qb);
 	}
 
 	/**

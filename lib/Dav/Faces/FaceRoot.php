@@ -9,7 +9,6 @@ namespace OCA\Recognize\Dav\Faces;
 
 use OCA\Recognize\Db\FaceCluster;
 use OCA\Recognize\Db\FaceClusterMapper;
-use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
@@ -49,6 +48,10 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		$this->rootFolder = $rootFolder;
 		$this->tagManager = $tagManager;
 		$this->previewManager = $previewManager;
+	}
+
+	public function getCluster(): FaceCluster {
+		return $this->cluster;
 	}
 
 	/**
@@ -147,16 +150,16 @@ final class FaceRoot implements ICollection, IMoveTarget {
 			if ($sourceNode->getFaceDetection()->getUserId() !== $this->user->getUID()) {
 				throw new Forbidden('Not allowed to move face detections of other users');
 			}
-			// Listing entities may not carry the face vector; reload the full
-			// detection before updating it, so the vector is never
-			// overwritten with null.
-			try {
-				$detection = $this->detectionMapper->find($sourceNode->getFaceDetection()->getId());
-			} catch (DoesNotExistException $e) {
-				throw new NotFound('Face detection not found');
+			$sourceNode->getFaceDetection()->setClusterId($this->cluster->getId());
+			$this->detectionMapper->update($sourceNode->getFaceDetection());
+			// A new detection may be a better preview than the stored one;
+			// clear the reference so the next read picks the best face again.
+			if ($this->cluster->getPreviewDetectionId() !== null) {
+				$this->cluster->setPreviewDetectionId(null);
+				$this->clusterMapper->update($this->cluster);
 			}
-			$detection->setClusterId($this->cluster->getId());
-			$this->detectionMapper->update($detection);
+			$this->detectionMapper->invalidatePreviewDetectionCache($this->cluster->getId());
+			$this->previewImage = null;
 			return true;
 		}
 		throw new Forbidden('Not a photo with a detected face, you can only move photos from the faces collection or the unassigned-faces here');
