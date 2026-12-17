@@ -49,7 +49,7 @@ final class AdminSettingsTest extends TestCase {
 		yield 'typical start' => [1, 1];
 		yield 'late start wraps around midnight' => [23, 23];
 		yield 'out of range high' => [24, 100];
-		yield 'negative' => [-1, 100];
+		yield 'negative is treated as configured by the server' => [-1, -1];
 	}
 
 	private function createAdminSettings(int $maintenanceWindowStart): AdminSettings {

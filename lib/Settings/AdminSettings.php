@@ -40,11 +40,11 @@ final class AdminSettings implements ISettings {
 		$this->initialState->provideInitialState('recognizeBackendInstalled', $this->settingsService->isRecognizeBackendInstalled());
 		$this->initialState->provideInitialState('faceEmbeddingDimensions', $this->settingsService->getFaceEmbeddingDimensions() ?? 0);
 
-		// 100 = not configured (the server default), 0-23 = UTC start hour of
-		// the 4-hour maintenance window for time-insensitive background jobs,
-		// which includes Recognize's classifier jobs (#1462).
+		// 100 = not configured (the server default); values <= 23 are treated as
+		// configured by the server (including negative misconfigurations), so
+		// pass them through instead of hiding an active window (#1462).
 		$maintenanceWindowStart = $this->config->getSystemValueInt('maintenance_window_start', 100);
-		$this->initialState->provideInitialState('maintenanceWindowStart', ($maintenanceWindowStart >= 0 && $maintenanceWindowStart <= 23) ? $maintenanceWindowStart : 100);
+		$this->initialState->provideInitialState('maintenanceWindowStart', $maintenanceWindowStart <= 23 ? $maintenanceWindowStart : 100);
 
 		return new TemplateResponse('recognize', 'admin');
 	}
