@@ -140,9 +140,8 @@ final class FaceDetectionMapper extends QBMapper {
 	/**
 	 * Like findByClusterId(), but without the face vector column. For DAV
 	 * listings, where only ids and geometry are needed; the vector is by far
-	 * the largest column. Callers must reload the full detection (find())
-	 * before computing with the vector or updating the entity, whose
-	 * vector would otherwise be overwritten with null.
+	 * the largest column. Callers that need the vector (e.g. for centroid
+	 * calculations) must reload the full detection with find().
 	 *
 	 * @param int $clusterId
 	 * @return list<\OCA\Recognize\Db\FaceDetection>
