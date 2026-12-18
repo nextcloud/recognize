@@ -16,6 +16,7 @@ use OCA\Recognize\Classifiers\Video\MovinetClassifier;
 use OCA\Recognize\Constants;
 use OCP\DB\Exception;
 use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\DB\QueryBuilder\IQueryFunction;
 use OCP\Files\Cache\IFileAccess;
 use OCP\Files\IMimeTypeLoader;
 use OCP\FilesMetadata\IFilesMetadataManager;
@@ -58,6 +59,16 @@ final class StorageService {
 
 	private static function escapeLikeWildcards(string $value): string {
 		return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+	}
+
+	/**
+	 * Match a path that does not match the given LIKE pattern. Wrap iLike() in
+	 * NOT() instead of using notLike()/notILike(): on SQLite and Oracle the
+	 * server only appends ESCAPE '\\' for like()/iLike(), so the escaped
+	 * wildcards would otherwise be treated as literal backslashes there.
+	 */
+	private static function doesNotMatchPathPattern(IQueryBuilder $qb, string $pattern): IQueryFunction {
+		return $qb->createFunction('NOT (' . $qb->expr()->iLike('path', $qb->createNamedParameter($pattern)) . ')');
 	}
 
 	/**
@@ -130,17 +141,15 @@ final class StorageService {
 		$qb = new CacheQueryBuilder($this->db->getQueryBuilder(), $this->metadataManager);
 		$ignoreFileidsExpr = [];
 		if (count(array_intersect([ClusteringFaceClassifier::MODEL_NAME, ImagenetClassifier::MODEL_NAME, LandmarksClassifier::MODEL_NAME], $models)) > 0) {
-			// notILike() instead of notLike(): the server only adds the ESCAPE
-			// clause for like()/iLike() on SQLite and Oracle.
-			$expr = array_map(fn (string $path): string => $qb->expr()->notILike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsImage);
+			$expr = array_map(fn (string $path): IQueryFunction => self::doesNotMatchPathPattern($qb, self::ignorePathLikePattern($path)), $ignorePathsImage);
 			$ignoreFileidsExpr[] = $qb->expr()->andX($qb->expr()->in('mimetype', $qb->createNamedParameter($imageTypes, IQueryBuilder::PARAM_INT_ARRAY)), ...$expr);
 		}
 		if (in_array(MovinetClassifier::MODEL_NAME, $models)) {
-			$expr = array_map(fn (string $path): string => $qb->expr()->notILike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsVideo);
+			$expr = array_map(fn (string $path): IQueryFunction => self::doesNotMatchPathPattern($qb, self::ignorePathLikePattern($path)), $ignorePathsVideo);
 			$ignoreFileidsExpr[] = $qb->expr()->andX($qb->expr()->in('mimetype', $qb->createNamedParameter($videoTypes, IQueryBuilder::PARAM_INT_ARRAY)), ...$expr);
 		}
 		if (in_array(MusicnnClassifier::MODEL_NAME, $models)) {
-			$expr = array_map(fn (string $path): string => $qb->expr()->notILike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsAudio);
+			$expr = array_map(fn (string $path): IQueryFunction => self::doesNotMatchPathPattern($qb, self::ignorePathLikePattern($path)), $ignorePathsAudio);
 			$ignoreFileidsExpr[] = $qb->expr()->andX($qb->expr()->in('mimetype', $qb->createNamedParameter($audioTypes, IQueryBuilder::PARAM_INT_ARRAY)), ...$expr);
 		}
 		if (count($ignoreFileidsExpr) === 0) {
@@ -153,10 +162,10 @@ final class StorageService {
 			// name segment instead of listing every directory, so excluding a
 			// common folder name (e.g. @eaDir on Synology) does not blow up the
 			// number of query parameters.
-			$ignoreExprAll = array_map(fn (string $path): string => $qb->expr()->notILike('path', $qb->createNamedParameter(self::ignorePathLikePattern($path))), $ignorePathsAll);
+			$ignoreExprAll = array_map(fn (string $path): IQueryFunction => self::doesNotMatchPathPattern($qb, self::ignorePathLikePattern($path)), $ignorePathsAll);
 			foreach ($this->ignoreService->getExcludedFolderNames() as $excludedName) {
 				foreach (self::excludedFolderLikePatterns($excludedName) as $pattern) {
-					$ignoreExprAll[] = $qb->expr()->notILike('path', $qb->createNamedParameter($pattern));
+					$ignoreExprAll[] = self::doesNotMatchPathPattern($qb, $pattern);
 				}
 			}
 
