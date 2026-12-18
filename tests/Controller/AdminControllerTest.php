@@ -57,7 +57,7 @@ final class AdminControllerTest extends TestCase {
 		$this->jobRuns = $this->createMock(IJobRuns::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 
-		$settingsService = new SettingsService($appConfig, $jobList, $eventDispatcher, $db);
+		$settingsService = new SettingsService($appConfig, $jobList, $eventDispatcher, $db, new ContactFaceMapper($db));
 		$queueService = new QueueService(new QueueMapper($db), $jobList, $appConfig, $eventDispatcher);
 		$clusterMapper = new FaceClusterMapper($db, $eventDispatcher);
 		$detectionMapper = new FaceDetectionMapper($db, $systemConfig, $settingsService, $eventDispatcher);
