@@ -49,7 +49,7 @@ class MovinetModel {
 	async inference(videoPath, options) {
 		const { topK = 10 } = options || {}
 
-		const frames = []
+		const chunks = []
 
 		console.error('Starting transcoding')
 		const proc = execa(ffmpeg, [
@@ -68,10 +68,12 @@ class MovinetModel {
 		proc.stderr.pipe(process.stderr)
 
 		proc.stdout.on('data', buffer => {
-			frames.push(buffer)
+			chunks.push(buffer)
 		})
 
 		await proc
+
+		const frames = splitJpegFrames(Buffer.concat(chunks))
 
 		console.error('finished transcoding')
 
@@ -149,6 +151,30 @@ function getTopKClasses(values, topK) {
 		})
 	}
 	return topClassesAndProbs
+}
+
+/**
+ * Split an MJPEG pipe into separate JPEG frames. Data events can contain
+ * several frames or only part of one, so frame boundaries are taken from the
+ * JPEG SOI/EOI markers instead of from the stream chunks.
+ *
+ * @param {Buffer} buffer Concatenated MJPEG pipe output
+ * @returns {Buffer[]} The complete JPEG frames
+ */
+function splitJpegFrames(buffer) {
+	const frames = []
+	let start = -1
+	for (let i = 0; i < buffer.length - 1; i++) {
+		if (buffer[i] === 0xFF && buffer[i + 1] === 0xD8) {
+			start = i
+			i++
+		} else if (start !== -1 && buffer[i] === 0xFF && buffer[i + 1] === 0xD9) {
+			frames.push(buffer.subarray(start, i + 2))
+			start = -1
+			i++
+		}
+	}
+	return frames
 }
 
 module.exports = MovinetModel
