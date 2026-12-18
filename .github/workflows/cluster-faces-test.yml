@@ -15,6 +15,10 @@ on:
       - 'src/**'
   workflow_dispatch:
 
+concurrency:
+  group: cluster-faces-test-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   APP_NAME: recognize
 
