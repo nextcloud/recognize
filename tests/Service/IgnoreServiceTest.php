@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 namespace OCA\Recognize\Tests\Service;
 
+use OCA\Recognize\Db\ContactFaceMapper;
 use OCA\Recognize\Service\IgnoreService;
 use OCA\Recognize\Service\SettingsService;
 use OCP\AppFramework\Services\IAppConfig;
@@ -105,11 +106,13 @@ final class IgnoreServiceTest extends TestCase {
 	private function createService(?IAppConfig $appConfig = null): IgnoreService {
 		/** @var IAppConfig&MockObject $appConfig */
 		$appConfig ??= $this->createMock(IAppConfig::class);
+		$db = $this->createMock(IDBConnection::class);
 		$settingsService = new SettingsService(
 			$appConfig,
 			$this->createMock(IJobList::class),
 			$this->createMock(IEventDispatcher::class),
-			$this->createMock(IDBConnection::class),
+			$db,
+			new ContactFaceMapper($db),
 		);
 
 		$cacheFactory = $this->createMock(ICacheFactory::class);
