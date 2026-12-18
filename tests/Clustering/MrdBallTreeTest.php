@@ -120,7 +120,7 @@ final class MrdBallTreeTest extends TestCase {
 		$tree->grow(self::dataset([0.0, 1.0, 2.0, 3.0, 4.0]));
 		$tree->precalculateCoreDistances($oldCoreNeighbors);
 
-		$this->assertSame(0.1, $tree->getCoreDistance(10));
+		$this->assertSame(0.1, $tree->getCoreDistance(0));
 		$this->assertSame(0.5, $tree->getCoreDistance(1));
 	}
 
