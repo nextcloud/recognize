@@ -15,6 +15,7 @@ use OCA\Recognize\Db\FaceCluster;
 use OCA\Recognize\Db\FaceClusterMapper;
 use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
+use OCP\AppFramework\Db\DoesNotExistException;
 
 final class FaceClusterAnalyzer {
 	public const MIN_DATASET_SIZE = 120;
@@ -132,13 +133,15 @@ final class FaceClusterAnalyzer {
 
 		$numberOfClusteredDetections = 0;
 		$clusters = $hdbscan->predict($this->minClusterSeparation, $this->maxClusterEdgeLength);
+		$skippedDetectionKeys = [];
 
 		foreach ($clusters as $flatCluster) {
 			/** @var int[] $detectionKeys */
 			$detectionKeys = array_keys($flatCluster->getClusterVertices());
+			$detectionKeySet = array_flip($detectionKeys);
 
-			$clusterDetections = array_filter($detections, function ($key) use ($detectionKeys) {
-				return isset($detectionKeys[$key]);
+			$clusterDetections = array_filter($detections, function ($key) use ($detectionKeySet) {
+				return isset($detectionKeySet[(int)$key]);
 			}, ARRAY_FILTER_USE_KEY);
 			$clusterCentroid = self::calculateCentroidOfDetections($clusterDetections);
 			$votes = [];
@@ -159,19 +162,50 @@ final class FaceClusterAnalyzer {
 				$votes[] = $vote;
 			}
 
-			$oldClusterId = -1;
-			if (empty($votes)) {
-				$overlap = 0.0;
-			} else {
-				$votes = array_count_values($votes);
-				$oldClusterId = array_search(max($votes), $votes);
-				$overlap = max($votes) / $maxVotesByCluster[$oldClusterId];
+			$resolution = self::calculateClusterOverlap($votes, $maxVotesByCluster);
+			if ($resolution === null) {
+				// The winning vote refers to a cluster that is not in the snapshot
+				// (e.g. -1 for unassigned, or deleted after the snapshot): skip this
+				// cluster instead of dividing by an unknown count or resurrecting it.
+				$this->logger->warning('ClusterDebug: Skipping cluster whose votes refer to a cluster that no longer exists');
+				foreach ($detectionKeys as $detectionKey) {
+					if ($detectionKey < count($unclusteredDetections)) {
+						// Leave these detections unclustered (NULL) so a later run retries them.
+						$skippedDetectionKeys[$detectionKey] = true;
+					}
+				}
+				continue;
 			}
+			$oldClusterId = $resolution['clusterId'];
+			$overlap = $resolution['overlap'];
 
 			// If more than X% of already clustered detections are for this, we keep it
 			if ($overlap > $this->minOverlapExistingCluster) {
-				$clusterId = $oldClusterId;
-				$cluster = $this->faceClusters->find($clusterId);
+				try {
+					$cluster = $this->faceClusters->find($oldClusterId);
+					if ($cluster->getUserId() !== $userId) {
+						// find() looks up by id only; never attach this user's
+						// detections to another user's cluster.
+						$this->logger->warning('ClusterDebug: Cluster ' . $oldClusterId . ' belongs to another user, skipping it');
+						foreach ($detectionKeys as $detectionKey) {
+							if ($detectionKey < count($unclusteredDetections)) {
+								$skippedDetectionKeys[$detectionKey] = true;
+							}
+						}
+						continue;
+					}
+				} catch (DoesNotExistException $e) {
+					// The cluster was deleted while clustering was running (#1424):
+					// skip only this cluster instead of aborting the whole batch,
+					// and do not resurrect the deleted person as a new cluster.
+					$this->logger->warning('ClusterDebug: Cluster ' . $oldClusterId . ' no longer exists, skipping it', ['exception' => $e]);
+					foreach ($detectionKeys as $detectionKey) {
+						if ($detectionKey < count($unclusteredDetections)) {
+							$skippedDetectionKeys[$detectionKey] = true;
+						}
+					}
+					continue;
+				}
 			} elseif ($overlap < $this->maxOverlapNewCluster) {
 				// otherwise we create a new cluster
 
@@ -207,9 +241,10 @@ final class FaceClusterAnalyzer {
 
 		$this->logger->debug('ClusterDebug: Clustering complete. Total num of clustered detections: ' . $numberOfClusteredDetections);
 
-		foreach ($unclusteredDetections as $detection) {
-			if ($detection->getClusterId() === null) {
-				// This detection was run through clustering but wasn't assigned to any cluster
+		foreach ($unclusteredDetections as $detectionKey => $detection) {
+			if ($detection->getClusterId() === null && !isset($skippedDetectionKeys[(int)$detectionKey])) {
+				// This detection was run through clustering but wasn't assigned to any cluster.
+				// Detections of skipped clusters stay NULL so the next run retries them.
 				$detection->setClusterId(-1);
 				$this->faceDetections->update($detection);
 			}
@@ -251,6 +286,32 @@ final class FaceClusterAnalyzer {
 		}, $sum);
 
 		return $centroid;
+	}
+
+	/**
+	 * Resolve the votes of already clustered detections for one newly formed cluster.
+	 *
+	 * @param list<int> $votes Cluster ids of the sampled detections (-1 for unassigned ones)
+	 * @param array<int, int> $maxVotesByCluster Number of sampled detections per existing cluster
+	 * @return array{overlap: float, clusterId: int}|null Null when the winning vote refers to a
+	 *         cluster that is not in $maxVotesByCluster (unknown, deleted, or -1); the caller
+	 *         must skip the cluster then instead of attaching it anywhere.
+	 */
+	public static function calculateClusterOverlap(array $votes, array $maxVotesByCluster): ?array {
+		if ($votes === []) {
+			return ['overlap' => 0.0, 'clusterId' => -1];
+		}
+
+		$counts = array_count_values($votes);
+		$maxCount = max($counts);
+		$clusterId = (int) array_search($maxCount, $counts, true);
+		$maxVotes = $maxVotesByCluster[$clusterId] ?? 0;
+
+		if ($maxVotes <= 0) {
+			return null;
+		}
+
+		return ['overlap' => (float) ($maxCount / $maxVotes), 'clusterId' => $clusterId];
 	}
 
 	/**
