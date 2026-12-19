@@ -11,6 +11,7 @@ namespace OCA\Recognize\Service;
 
 use OCA\Recognize\AuditLog\AuditEventFactory;
 use OCA\Recognize\AuditLog\Operation;
+use OCA\Recognize\BackgroundJobs\ClassifierJob;
 use OCA\Recognize\BackgroundJobs\SchedulerJob;
 use OCA\Recognize\Classifiers\Audio\MusicnnClassifier;
 use OCA\Recognize\Classifiers\Images\ClusteringFaceClassifier;
@@ -71,6 +72,7 @@ final class SettingsService {
 		'concurrency.enabled' => 'false',
 		'clusterFaces.concurrency' => '1',
 		'ffmpeg_binary' => '',
+		'classifier.intervalSeconds' => '60',
 	];
 
 	/** @var array<string,string>  */
@@ -106,6 +108,7 @@ final class SettingsService {
 		'musicnn.batchSize',
 		'concurrency.enabled',
 		'clusterFaces.concurrency',
+		'classifier.intervalSeconds',
 	];
 
 	/**
@@ -237,6 +240,10 @@ final class SettingsService {
 	public function setSetting(string $key, string $value): void {
 		if (!array_key_exists($key, self::DEFAULTS)) {
 			throw new Exception('Unknown settings key '.$key);
+		}
+		if ($key === 'classifier.intervalSeconds') {
+			// Store the clamped value, so the settings UI shows what will actually run.
+			$value = (string) ClassifierJob::clampIntervalSeconds($value);
 		}
 		$isConfiguration = !in_array($key, self::STATE_SETTINGS, true);
 		$oldValue = $isConfiguration ? $this->getSetting($key) : null;
