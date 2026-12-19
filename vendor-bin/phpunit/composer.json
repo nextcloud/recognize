@@ -1,6 +1,6 @@
 {
     "require-dev": {
-        "phpunit/phpunit": "9.x"
+        "phpunit/phpunit": "^11.5"
     },
     "config": {
         "platform": {

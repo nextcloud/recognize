@@ -74,6 +74,9 @@ final class FileListener implements IEventListener {
 						$this->movingFromIgnoredTerritory = false;
 					}
 				} else {
+					// The marker directories may have moved with the folder; make
+					// sure the cache reflects the state before the rename.
+					$this->resetIgnoreCache($event->getSource());
 					$this->movingDirFromIgnoredTerritory = $this->getDirIgnores($event->getSource());
 				}
 				return;
@@ -112,6 +115,10 @@ final class FileListener implements IEventListener {
 						return;
 					}
 				} else {
+					// A folder rename never invalidated the cached ignore paths; clear
+					// it so a moved folder with its own .nomedia marker is still
+					// recognised under the new path (#1204).
+					$this->resetIgnoreCache($event->getTarget());
 					if ($this->movingDirFromIgnoredTerritory !== null && count($this->movingDirFromIgnoredTerritory) !== 0) {
 						$oldIgnores = $this->movingDirFromIgnoredTerritory;
 						$newIgnores = $this->getDirIgnores($event->getTarget());
@@ -231,6 +238,11 @@ final class FileListener implements IEventListener {
 		if (preg_match('#^/[^/]*?/files($|/)#', $node->getPath()) !== 1 && preg_match('#^/groupfolders/#', $node->getPath()) !== 1) {
 			return;
 		}
+		if ($this->ignoreService->isExcludedFolderPath($node->getInternalPath())) {
+			// Do not create fs_action rows for files in excluded folders
+			// (e.g. huge .zfs/.recycle/.eaDir trees); they are discarded later.
+			return;
+		}
 		$owner = $node->getOwner();
 		if ($owner === null) {
 			$this->logger->info('Node has no owner: ' . $node->getPath() . ' - Ignoring.');
@@ -288,12 +300,9 @@ final class FileListener implements IEventListener {
 		$ignoredPaths = $this->ignoreService->getIgnoredDirectories($storageId, $ignoreMarkers);
 
 
-		foreach ($ignoredPaths as $ignoredPath) {
-			if (stripos($node->getInternalPath(), $ignoredPath ? $ignoredPath . '/' : $ignoredPath) === 0) {
-				return true;
-			}
-		}
-		return false;
+		$internalPath = $node->getInternalPath();
+		return $this->ignoreService->isPathIgnored($internalPath, $ignoredPaths)
+			|| $this->ignoreService->isExcludedFolderPath($internalPath);
 	}
 
 	/**
@@ -307,6 +316,10 @@ final class FileListener implements IEventListener {
 			return [];
 		}
 
+		if ($this->ignoreService->isExcludedFolderPath($node->getInternalPath())) {
+			return array_unique(array_merge(Constants::IMAGE_FORMATS, Constants::VIDEO_FORMATS, Constants::AUDIO_FORMATS));
+		}
+
 		$ignoredMimeTypes = [];
 		foreach ([
 			[Constants::IGNORE_MARKERS_IMAGE, Constants::IMAGE_FORMATS],
@@ -316,10 +329,8 @@ final class FileListener implements IEventListener {
 		] as $iteration) {
 			[$ignoreMarkers, $mimeTypes] = $iteration;
 			$ignoredPaths = $this->ignoreService->getIgnoredDirectories($storageId, $ignoreMarkers);
-			foreach ($ignoredPaths as $ignoredPath) {
-				if (stripos($node->getInternalPath(), $ignoredPath ? $ignoredPath . '/' : $ignoredPath) === 0) {
-					$ignoredMimeTypes = array_unique(array_merge($ignoredMimeTypes, $mimeTypes));
-				}
+			if ($this->ignoreService->isPathIgnored($node->getInternalPath(), $ignoredPaths)) {
+				$ignoredMimeTypes = array_unique(array_merge($ignoredMimeTypes, $mimeTypes));
 			}
 		}
 
