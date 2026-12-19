@@ -19,11 +19,6 @@
     <MixedAssignment>
       <code><![CDATA[$results]]></code>
     </MixedAssignment>
-    <PossiblyFalseArgument>
-      <code><![CDATA[$previewImage]]></code>
-      <code><![CDATA[$previewImage]]></code>
-      <code><![CDATA[$previewImage]]></code>
-    </PossiblyFalseArgument>
     <RedundantCondition>
       <code><![CDATA[isset($dimensions)]]></code>
     </RedundantCondition>
