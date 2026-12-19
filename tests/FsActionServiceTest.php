@@ -1,6 +1,5 @@
 <?php
 
-use OC\Files\SetupManager;
 use OCA\Recognize\BackgroundJobs\ClusterFacesJob;
 use OCA\Recognize\BackgroundJobs\ProcessFsActionsJob;
 use OCA\Recognize\Db\FaceDetection;
