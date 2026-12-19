@@ -19,6 +19,8 @@ use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\ICollection;
 
 final class UnassignedFacesHome implements ICollection {
+	use ChildCountTrait;
+
 	private IUser $user;
 	private FaceDetectionMapper $faceDetectionMapper;
 	private IRootFolder $rootFolder;
@@ -121,6 +123,21 @@ final class UnassignedFacesHome implements ICollection {
 		}
 
 		return $this->children;
+	}
+
+	/**
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	protected function getChildFileIds(): array {
+		return $this->faceDetectionMapper->findRejectedFileIdsByUserId($this->user->getUID());
+	}
+
+	/**
+	 * @throws \OCP\Files\NotPermittedException
+	 */
+	protected function getChildUserFolder(): \OCP\Files\Folder {
+		return $this->rootFolder->getUserFolder($this->user->getUID());
 	}
 
 	public function getLastModified(): int {

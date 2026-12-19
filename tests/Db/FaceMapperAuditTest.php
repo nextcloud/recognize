@@ -7,6 +7,7 @@
 declare(strict_types=1);
 namespace OCA\Recognize\Tests\Db;
 
+use OCA\Recognize\Dav\Faces\FaceRoot;
 use OCA\Recognize\Db\FaceCluster;
 use OCA\Recognize\Db\FaceClusterMapper;
 use OCA\Recognize\Db\FaceDetection;
@@ -14,8 +15,12 @@ use OCA\Recognize\Db\FaceDetectionMapper;
 use OCA\Recognize\Service\SettingsService;
 use OCA\Recognize\Tests\AuditLog\AuditLogTestHelper;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\Files\IRootFolder;
 use OCP\IConfig;
 use OCP\IDBConnection;
+use OCP\IPreview;
+use OCP\ITagManager;
+use OCP\IUser;
 use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Server;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -151,6 +156,201 @@ final class FaceMapperAuditTest extends TestCase {
 		$this->assertCount(1, $found);
 		$this->assertSame(1, $found[0]->getFileId());
 		$this->assertSame(-1, $found[0]->getClusterId());
+	}
+
+
+
+	public function testFindFileIdsByClusterId(): void {
+		$this->createDetection('user1', 42, 7);
+		$this->createDetection('user1', 42, 7);
+		$this->createDetection('user1', 43, 8);
+
+		// One entry per detection, duplicates included (counting semantics).
+		$this->assertEqualsCanonicalizing([42, 42], $this->detectionMapper->findFileIdsByClusterId(7));
+		$this->assertSame([], $this->detectionMapper->findFileIdsByClusterId(999));
+	}
+
+	public function testFindWithoutFaceVector(): void {
+		$detection = $this->createDetection('user1', 42, 7);
+
+		$found = $this->detectionMapper->findWithoutFaceVector($detection->getId());
+
+		$this->assertSame($detection->getId(), $found->getId());
+		$this->assertSame(42, $found->getFileId());
+		$this->assertSame(7, $found->getClusterId());
+		$vector = new \ReflectionProperty(FaceDetection::class, 'faceVector');
+		$vector->setAccessible(true);
+		$this->assertNull($vector->getValue($found));
+	}
+
+	public function testFindRejectedFileIdsByUserId(): void {
+		$this->createDetection('user1', 1, -1);
+		$this->createDetection('user1', 2, 7);
+		$this->createDetection('user2', 3, -1);
+
+		$this->assertSame([1], $this->detectionMapper->findRejectedFileIdsByUserId('user1'));
+	}
+
+	public function testFindDetectionForPreviewImageIsMemoizedAndLight(): void {
+		$small = $this->createDetection('user1', 1, 7);
+		$small->setX(0.3);
+		$small->setY(0.3);
+		$small->setWidth(0.2);
+		$small->setHeight(0.2);
+		$this->detectionMapper->update($small);
+		$bigInvalid = $this->createDetection('user1', 2, 7);
+		$bigInvalid->setX(0.5);
+		$bigInvalid->setY(0.5);
+		$bigInvalid->setWidth(0.8);
+		$bigInvalid->setHeight(0.8);
+		$this->detectionMapper->update($bigInvalid);
+
+		$first = $this->detectionMapper->findDetectionForPreviewImageByClusterId(7);
+		// The fully-inside detection wins over the larger clipped one.
+		$this->assertSame(1, $first->getFileId());
+		// Memoized per mapper instance: no second query, same object.
+		$this->assertSame($first, $this->detectionMapper->findDetectionForPreviewImageByClusterId(7));
+		// The vector column is not loaded for previews.
+		$vector = new \ReflectionProperty(FaceDetection::class, 'faceVector');
+		$vector->setAccessible(true);
+		$this->assertNull($vector->getValue($first));
+	}
+
+	public function testFindDetectionForPreviewImageFallsBackToLargest(): void {
+		$small = $this->createDetection('user1', 1, 9);
+		$small->setX(0.5);
+		$small->setY(0.5);
+		$small->setWidth(0.8);
+		$small->setHeight(0.8);
+		$this->detectionMapper->update($small);
+		$big = $this->createDetection('user1', 2, 9);
+		$big->setX(0.9);
+		$big->setY(0.9);
+		$big->setWidth(0.9);
+		$big->setHeight(0.9);
+		$this->detectionMapper->update($big);
+
+		// No detection fits fully into the photo: largest face wins.
+		$this->assertSame(2, $this->detectionMapper->findDetectionForPreviewImageByClusterId(9)->getFileId());
+	}
+
+	public function testPreviewDetectionReferenceIsPersistedAndRecomputedWhenStale(): void {
+		$cluster = new FaceCluster();
+		$cluster->setUserId('user1');
+		$cluster->setTitle('');
+		$this->clusterMapper->insert($cluster);
+
+		$valid = $this->createDetection('user1', 1, $cluster->getId());
+		$valid->setX(0.3);
+		$valid->setY(0.3);
+		$valid->setWidth(0.2);
+		$valid->setHeight(0.2);
+		$this->detectionMapper->update($valid);
+		$clipped = $this->createDetection('user1', 2, $cluster->getId());
+		$clipped->setWidth(0.8);
+		$clipped->setHeight(0.8);
+		$this->detectionMapper->update($clipped);
+
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$root = new FaceRoot(
+			$this->clusterMapper,
+			$cluster,
+			$user,
+			$this->detectionMapper,
+			$this->createMock(IRootFolder::class),
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+		);
+
+		$preview = json_decode($root->getPreviewImage(), true, 512, \JSON_THROW_ON_ERROR);
+		$this->assertSame(1, $preview['fileid']);
+		$this->assertSame($valid->getId(), $this->clusterMapper->find($cluster->getId())->getPreviewDetectionId());
+
+		// Move the referenced detection to another cluster: the stored
+		// reference no longer belongs to this cluster and is recomputed.
+		$valid->setClusterId(999);
+		$this->detectionMapper->update($valid);
+		$reloadedCluster = $this->clusterMapper->find($cluster->getId());
+		$rootAfterMove = new FaceRoot(
+			$this->clusterMapper,
+			$reloadedCluster,
+			$user,
+			$this->detectionMapper,
+			$this->createMock(IRootFolder::class),
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+		);
+
+		$previewAfterMove = json_decode($rootAfterMove->getPreviewImage(), true, 512, \JSON_THROW_ON_ERROR);
+		$this->assertSame(2, $previewAfterMove['fileid']);
+		$this->assertSame($clipped->getId(), $this->clusterMapper->find($cluster->getId())->getPreviewDetectionId());
+	}
+
+	/**
+	 * @param list<int> $accessibleFileIds
+	 * @return \OCP\Files\Folder
+	 */
+	private function createFolderMock(array $accessibleFileIds): \OCP\Files\Folder {
+		// IRootFolder::getUserFolder() returns IUserFolder on newer
+		// Nextcloud versions and Folder on older ones; mock whichever
+		// interface this server declares.
+		$folderClass = interface_exists(\OCP\Files\IUserFolder::class) ? \OCP\Files\IUserFolder::class : \OCP\Files\Folder::class;
+		$folder = $this->createMock($folderClass);
+		$folder->method('getFirstNodeById')
+			->willReturnCallback(fn (int $id): ?\OCP\Files\Node => in_array($id, $accessibleFileIds, true) ? $this->createMock(\OCP\Files\Node::class) : null);
+		return $folder;
+	}
+
+	public function testFaceRootChildCountCountsAccessibleDetections(): void {
+		$cluster = new FaceCluster();
+		$cluster->setUserId('user1');
+		$cluster->setTitle('');
+		$this->clusterMapper->insert($cluster);
+		$this->createDetection('user1', 1, $cluster->getId());
+		$this->createDetection('user1', 1, $cluster->getId());
+		$this->createDetection('user1', 2, $cluster->getId());
+		$this->createDetection('user1', 3, $cluster->getId());
+
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$rootFolder = $this->createMock(IRootFolder::class);
+		$rootFolder->method('getUserFolder')->willReturn($this->createFolderMock([1, 3]));
+
+		$root = new FaceRoot(
+			$this->clusterMapper,
+			$cluster,
+			$user,
+			$this->detectionMapper,
+			$rootFolder,
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+		);
+
+		// Files 1 (twice) and 3 are accessible, file 2 is not: 3 detections.
+		$this->assertSame(3, $root->getChildCount());
+	}
+
+	public function testUnassignedFacesHomeChildCountCountsAccessibleDetections(): void {
+		$this->createDetection('user1', 1, -1);
+		$this->createDetection('user1', 2, -1);
+		$this->createDetection('user1', 2, -1);
+		$this->createDetection('user2', 3, -1);
+
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$rootFolder = $this->createMock(IRootFolder::class);
+		$rootFolder->method('getUserFolder')->willReturn($this->createFolderMock([2]));
+
+		$home = new \OCA\Recognize\Dav\Faces\UnassignedFacesHome(
+			$user,
+			$this->detectionMapper,
+			$rootFolder,
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+		);
+
+		$this->assertSame(2, $home->getChildCount());
 	}
 
 	public function testDeleteAllDetectionsWithoutDetectionsIsNotLogged(): void {

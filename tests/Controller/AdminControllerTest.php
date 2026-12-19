@@ -10,6 +10,7 @@ namespace OCA\Recognize\Tests\Controller;
 
 use OCA\Recognize\BackgroundJobs\DownloadModelsJob;
 use OCA\Recognize\Controller\AdminController;
+use OCA\Recognize\Db\ContactFaceMapper;
 use OCA\Recognize\Db\FaceClusterMapper;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCA\Recognize\Db\QueueMapper;
@@ -56,7 +57,7 @@ final class AdminControllerTest extends TestCase {
 		$this->jobRuns = $this->createMock(IJobRuns::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 
-		$settingsService = new SettingsService($appConfig, $jobList, $eventDispatcher, $db);
+		$settingsService = new SettingsService($appConfig, $jobList, $eventDispatcher, $db, new ContactFaceMapper($db));
 		$queueService = new QueueService(new QueueMapper($db), $jobList, $appConfig, $eventDispatcher);
 		$clusterMapper = new FaceClusterMapper($db, $eventDispatcher);
 		$detectionMapper = new FaceDetectionMapper($db, $systemConfig, $settingsService, $eventDispatcher);
@@ -80,6 +81,7 @@ final class AdminControllerTest extends TestCase {
 			$this->createMock(IBinaryFinder::class),
 			$this->jobRuns,
 			$this->timeFactory,
+			new ContactFaceMapper($db),
 		);
 	}
 
