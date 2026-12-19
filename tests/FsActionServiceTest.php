@@ -205,8 +205,10 @@ class FsActionServiceTest extends TestCase {
 	 * mounts being added or removed) sees shares created or deleted in the meantime
 	 */
 	private function refreshMounts(string $userId): void {
-		Server::get(SetupManager::class)->tearDown();
-		$this->rootFolder->getUserFolder($userId);
+		// loginAsUser() tears down the filesystem and runs the full setup for the
+		// user, which fires the mount events the listeners rely on. Calling
+		// getUserFolder() alone only returns a lazy folder and sets up no mounts.
+		$this->loginAsUser($userId);
 		$this->loginAsUser(self::OWNER);
 		$this->userFolder = $this->rootFolder->getUserFolder(self::OWNER);
 	}
