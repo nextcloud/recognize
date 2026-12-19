@@ -104,7 +104,9 @@ final class DualTreeClique extends Clique {
 		foreach ($dataset->samples() as $sample) {
 			$distances[] = $kernel->compute($sample, $center);
 		}
-		$radius = max($distances) ?: 0.0;
+		// An empty subset (all samples went to the sibling during the split,
+		// e.g. for identical vectors) has radius 0; max([]) would throw.
+		$radius = $distances === [] ? 0.0 : (max($distances) ?: 0.0);
 		return new self($dataset, $center, $radius);
 	}
 }
