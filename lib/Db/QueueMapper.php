@@ -143,6 +143,64 @@ final class QueueMapper extends QBMapper {
 	}
 
 	/**
+	 * File ids of the given ids that are already in the queue of the model,
+	 * in one query per chunk (instead of one EXISTS query per file).
+	 *
+	 * @param string $model
+	 * @param list<int> $fileIds
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findExistingFileIds(string $model, array $fileIds) : array {
+		$fileIds = array_values(array_unique(array_map('intval', $fileIds)));
+		if ($fileIds === []) {
+			return [];
+		}
+		$found = [];
+		// Chunk to stay well below SQLite's bound-parameter limit
+		foreach (array_chunk($fileIds, 500) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$result = $qb->selectDistinct('file_id')
+				->from($this->getQueueTable($model))
+				->where($qb->expr()->in('file_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)))
+				->executeQuery();
+			/** @var list<int|string> $rows */
+			$rows = $result->fetchAll(\PDO::FETCH_COLUMN);
+			$result->closeCursor();
+			$found = array_merge($found, array_map('intval', $rows));
+		}
+		return array_values(array_unique($found));
+	}
+
+	/**
+	 * Insert multiple queue items in one transaction, using the same portable
+	 * query-builder insert as insertIntoQueue() (works on Oracle before 23ai,
+	 * which does not support multi-row VALUES).
+	 *
+	 * Callers are responsible for filtering out files that are already
+	 * queued (see findExistingFileIds()).
+	 *
+	 * @param string $model
+	 * @param list<\OCA\Recognize\Db\QueueFile> $files
+	 * @throws \OCP\DB\Exception
+	 */
+	public function insertIntoQueueBatch(string $model, array $files) : void {
+		if ($files === []) {
+			return;
+		}
+		$this->db->beginTransaction();
+		try {
+			foreach ($files as $file) {
+				$this->insertIntoQueue($model, $file);
+			}
+			$this->db->commit();
+		} catch (\Throwable $e) {
+			$this->db->rollBack();
+			throw $e;
+		}
+	}
+
+	/**
 	 * @param string $model
 	 * @param \OCA\Recognize\Db\QueueFile $file
 	 * @return \OCA\Recognize\Db\QueueFile
