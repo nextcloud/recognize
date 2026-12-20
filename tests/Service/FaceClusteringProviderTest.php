@@ -108,12 +108,9 @@ final class FaceClusteringProviderTest extends TestCase {
 		$lockingProvider->expects($this->never())->method('acquireLock');
 
 		foreach (['logger' => $this->logger, 'settingsService' => $this->settingsService, 'lockingProvider' => $lockingProvider] as $name => $value) {
-			$property = $reflection->getProperty($name);
-			$property->setAccessible(true);
-			$property->setValue($job, $value);
+			$reflection->getProperty($name)->setValue($job, $value);
 		}
 		$run = $reflection->getMethod('run');
-		$run->setAccessible(true);
 
 		$run->invoke($job, ['userId' => 'alice']);
 	}
