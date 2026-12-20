@@ -55,6 +55,11 @@ final class ClusterFacesJob extends QueuedJob {
 	protected function run($argument): void {
 		$userId = (string)$argument['userId'];
 
+		if (!$this->settingsService->isLocalFaceClusteringEnabled()) {
+			$this->logger->debug('Skipping local face clustering job for user ' . $userId . ' because an external provider is configured');
+			return;
+		}
+
 		// QueuedJob removes itself from the job list before running, so new face detections
 		// can schedule another ClusterFacesJob for this user while this one is still running.
 		// Make sure only one runs per user at a time; the lock is released on shutdown even after a fatal error.

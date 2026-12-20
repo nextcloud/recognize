@@ -71,6 +71,10 @@ final class FaceClusterAnalyzer {
 	 * @throws \JsonException
 	 */
 	public function calculateClusters(string $userId, int $batchSize = 0): bool {
+		if (!$this->settingsService->isLocalFaceClusteringEnabled()) {
+			$this->logger->debug('Skipping local face clustering for user ' . $userId . ' because an external provider is configured');
+			return false;
+		}
 		$this->logger->debug('ClusterDebug: Retrieving face detections for user ' . $userId);
 
 		if ($batchSize === 0) {
