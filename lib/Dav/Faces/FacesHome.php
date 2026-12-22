@@ -24,7 +24,11 @@ final class FacesHome implements ICollection {
 	private IUser $user;
 	private FaceDetectionMapper $faceDetectionMapper;
 	private IRootFolder $rootFolder;
+	/**
+	 * @var FaceRoot[]
+	 */
 	private array $children = [];
+	private bool $childrenLoaded = false;
 	private ITagManager $tagManager;
 	private IPreview $previewManager;
 
@@ -67,8 +71,8 @@ final class FacesHome implements ICollection {
 	}
 
 	public function getChild($name) : FaceRoot {
-		if (count($this->children) !== 0) {
-			foreach ($this->getChildren() as $child) {
+		if ($this->childrenLoaded) {
+			foreach ($this->children as $child) {
 				if ($child->getName() === $name) {
 					return $child;
 				}
@@ -96,14 +100,16 @@ final class FacesHome implements ICollection {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function getChildren(): array {
-		if (count($this->children) === 0) {
-			// findByUserId() INNER JOINs the detections table, so every
-			// returned cluster already has at least one detection. The
-			// previous per-cluster count(findByClusterId()) filter cost one
-			// query (and a full entity load incl. vectors) per person.
+		if (!$this->childrenLoaded) {
+			$this->childrenLoaded = true;
+			// findByUserId() only returns clusters with detections (EXISTS),
+			// so no per-cluster filter is needed. Counts for the nbItems
+			// property come from one grouped query instead of a file-id query
+			// and permission checks per detection during the propfind.
 			$clusters = $this->faceClusterMapper->findByUserId($this->user->getUID());
-			$this->children = array_map(function (FaceCluster $cluster) {
-				return new FaceRoot($this->faceClusterMapper, $cluster, $this->user, $this->faceDetectionMapper, $this->rootFolder, $this->tagManager, $this->previewManager);
+			$detectionCounts = $this->faceDetectionMapper->findClusterDetectionCountsByUserId($this->user->getUID());
+			$this->children = array_map(function (FaceCluster $cluster) use ($detectionCounts) {
+				return new FaceRoot($this->faceClusterMapper, $cluster, $this->user, $this->faceDetectionMapper, $this->rootFolder, $this->tagManager, $this->previewManager, $detectionCounts[$cluster->getId()] ?? 0);
 			}, $clusters);
 		}
 		return $this->children;

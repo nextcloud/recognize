@@ -47,10 +47,16 @@ final class FaceClusterMapper extends QBMapper {
 	public function findByUserId(string $userId): array {
 		$qb = $this->db->getQueryBuilder();
 		$columns = array_map(fn ($c) => 'fc.'.$c, FaceCluster::$columns);
-		$qb->selectDistinct($columns)
+		// Only return clusters that have at least one detection. EXISTS can use
+		// the cluster_id index and avoids DISTINCT over the joined detections.
+		$subQuery = $this->db->getQueryBuilder();
+		$subQuery->select('fd.id')
+			->from('recognize_face_detections', 'fd')
+			->where('fd.cluster_id = fc.id');
+		$qb->select($columns)
 			->from('recognize_face_clusters', 'fc')
-			->innerJoin('fc', 'recognize_face_detections', 'fd', 'fc.id = fd.cluster_id')
-			->where($qb->expr()->eq('fc.user_id', $qb->createPositionalParameter($userId)));
+			->where($qb->expr()->eq('fc.user_id', $qb->createPositionalParameter($userId)))
+			->andWhere($qb->expr()->exists($subQuery));
 		return $this->findEntities($qb);
 	}
 

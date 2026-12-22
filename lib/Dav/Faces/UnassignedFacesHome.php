@@ -26,6 +26,7 @@ final class UnassignedFacesHome implements ICollection {
 	private IRootFolder $rootFolder;
 	/** @var list<UnassignedFacePhoto>  */
 	private array $children = [];
+	private bool $childrenLoaded = false;
 	private ITagManager $tagManager;
 	private IPreview $previewManager;
 
@@ -64,8 +65,8 @@ final class UnassignedFacesHome implements ICollection {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	public function getChild($name): UnassignedFacePhoto {
-		if (count($this->children) !== 0) {
-			foreach ($this->getChildren() as $child) {
+		if ($this->childrenLoaded) {
+			foreach ($this->children as $child) {
 				if ($child->getName() === $name) {
 					return $child;
 				}
@@ -99,9 +100,10 @@ final class UnassignedFacesHome implements ICollection {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	public function getChildren(): array {
-		if (count($this->children) !== 0) {
+		if ($this->childrenLoaded) {
 			return $this->children;
 		}
+		$this->childrenLoaded = true;
 
 		// Without face vectors: see FaceRoot::getChildren().
 		$detections = $this->faceDetectionMapper->findRejectedByUserIdWithoutFaceVector($this->user->getUID());
