@@ -19,11 +19,14 @@ use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\ICollection;
 
 final class UnassignedFacesHome implements ICollection {
+	use ChildCountTrait;
+
 	private IUser $user;
 	private FaceDetectionMapper $faceDetectionMapper;
 	private IRootFolder $rootFolder;
 	/** @var list<UnassignedFacePhoto>  */
 	private array $children = [];
+	private bool $childrenLoaded = false;
 	private ITagManager $tagManager;
 	private IPreview $previewManager;
 
@@ -62,8 +65,8 @@ final class UnassignedFacesHome implements ICollection {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	public function getChild($name): UnassignedFacePhoto {
-		if (count($this->children) !== 0) {
-			foreach ($this->getChildren() as $child) {
+		if ($this->childrenLoaded) {
+			foreach ($this->children as $child) {
 				if ($child->getName() === $name) {
 					return $child;
 				}
@@ -97,9 +100,10 @@ final class UnassignedFacesHome implements ICollection {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	public function getChildren(): array {
-		if (count($this->children) !== 0) {
+		if ($this->childrenLoaded) {
 			return $this->children;
 		}
+		$this->childrenLoaded = true;
 
 		// Without face vectors: see FaceRoot::getChildren().
 		$detections = $this->faceDetectionMapper->findRejectedByUserIdWithoutFaceVector($this->user->getUID());
@@ -121,6 +125,21 @@ final class UnassignedFacesHome implements ICollection {
 		}
 
 		return $this->children;
+	}
+
+	/**
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	protected function getChildFileIds(): array {
+		return $this->faceDetectionMapper->findRejectedFileIdsByUserId($this->user->getUID());
+	}
+
+	/**
+	 * @throws \OCP\Files\NotPermittedException
+	 */
+	protected function getChildUserFolder(): \OCP\Files\Folder {
+		return $this->rootFolder->getUserFolder($this->user->getUID());
 	}
 
 	public function getLastModified(): int {

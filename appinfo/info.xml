@@ -75,7 +75,7 @@ Requirements:
 The app does not send any sensitive data to cloud providers or similar services. All processing is done on your Nextcloud machine, using TensorFlow.js running in Node.js.
 
 ]]></description>
-	<version>14.0.0-dev</version>
+	<version>14.0.0-dev.0</version>
 	<licence>agpl</licence>
 	<author mail="mklehr@gmx.net">Marcel Klehr</author>
 	<types>
@@ -96,6 +96,7 @@ The app does not send any sensitive data to cloud providers or similar services.
 	</dependencies>
 	<background-jobs>
 		<job>OCA\Recognize\BackgroundJobs\MaintenanceJob</job>
+		<job>OCA\Recognize\BackgroundJobs\ScheduleLinkContactsJob</job>
 	</background-jobs>
 
 	<repair-steps>
@@ -122,6 +123,7 @@ The app does not send any sensitive data to cloud providers or similar services.
 		<command>OCA\Recognize\Command\DownloadModels</command>
 		<command>OCA\Recognize\Command\Classify</command>
 		<command>OCA\Recognize\Command\ClusterFaces</command>
+		<command>OCA\Recognize\Command\LinkContacts</command>
 	</commands>
 
 	<settings>

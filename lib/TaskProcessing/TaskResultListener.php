@@ -20,6 +20,7 @@ use OCA\Recognize\Classifiers\Video\MovinetClassifier;
 use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCA\Recognize\Db\QueueFile;
+use OCA\Recognize\Service\ContactPhotoTaskService;
 use OCA\Recognize\Service\QueueService;
 use OCA\Recognize\Service\TagManager;
 use OCP\AppFramework\Services\IAppConfig;
@@ -40,6 +41,7 @@ use Psr\Log\LoggerInterface;
  *
  *  - image / video / audio classification → assigns category tags via {@see TagManager}
  *  - face recognition → inserts {@see FaceDetection} rows and schedules a {@see ClusterFacesJob}
+ *  - face recognition of contact photos → handled by {@see ContactPhotoTaskService}
  *
  * @template-implements IEventListener<Event>
  */
@@ -54,6 +56,7 @@ final class TaskResultListener implements IEventListener {
 		private QueueService $queue,
 		private IUserSession $userSession,
 		private IUserManager $userManager,
+		private ContactPhotoTaskService $contactPhotoTaskService,
 	) {
 	}
 
@@ -72,6 +75,11 @@ final class TaskResultListener implements IEventListener {
 		if (!$this->isOwnTask($task)) {
 			return;
 		}
+		if (ContactPhotoTaskService::isOwnTask($task)) {
+			$this->logger->warning('Analysis of the contact photos of user ' . ($task->getUserId() ?? '') . ' failed: ' . $event->getErrorMessage());
+			$this->contactPhotoTaskService->handleFailure($task);
+			return;
+		}
 		$model = $this->modelForTaskType($task->getTaskTypeId());
 		/**
 		 * @psalm-suppress PossiblyNullOperand
@@ -86,6 +94,10 @@ final class TaskResultListener implements IEventListener {
 	private function handleSuccess(TaskSuccessfulEvent $event): void {
 		$task = $event->getTask();
 		if (!$this->isOwnTask($task)) {
+			return;
+		}
+		if (ContactPhotoTaskService::isOwnTask($task)) {
+			$this->contactPhotoTaskService->handleSuccess($task);
 			return;
 		}
 
