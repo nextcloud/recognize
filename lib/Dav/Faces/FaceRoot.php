@@ -26,7 +26,9 @@ use Sabre\DAV\IMoveTarget;
 use Sabre\DAV\INode;
 
 final class FaceRoot implements ICollection, IMoveTarget {
-	use ChildCountTrait;
+	use ChildCountTrait {
+		getChildCount as private countAccessibleChildren;
+	}
 
 	private FaceClusterMapper $clusterMapper;
 	private FaceCluster $cluster;
@@ -39,9 +41,11 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	 * @var \OCA\Recognize\Dav\Faces\FacePhoto[]
 	 */
 	private array $children = [];
+	private bool $childrenLoaded = false;
+	private ?int $detectionCount = null;
 	private ?string $previewImage = null;
 
-	public function __construct(FaceClusterMapper $clusterMapper, FaceCluster $cluster, IUser $user, FaceDetectionMapper $detectionMapper, IRootFolder $rootFolder, ITagManager $tagManager, IPreview $previewManager) {
+	public function __construct(FaceClusterMapper $clusterMapper, FaceCluster $cluster, IUser $user, FaceDetectionMapper $detectionMapper, IRootFolder $rootFolder, ITagManager $tagManager, IPreview $previewManager, ?int $detectionCount = null) {
 		$this->clusterMapper = $clusterMapper;
 		$this->cluster = $cluster;
 		$this->user = $user;
@@ -49,6 +53,7 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		$this->rootFolder = $rootFolder;
 		$this->tagManager = $tagManager;
 		$this->previewManager = $previewManager;
+		$this->detectionCount = $detectionCount;
 	}
 
 	public function getCluster(): FaceCluster {
@@ -96,7 +101,8 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	public function getChildren(): array {
-		if (count($this->children) === 0) {
+		if (!$this->childrenLoaded) {
+			$this->childrenLoaded = true;
 			// Without face vectors: listing a person with thousands of
 			// detections must not drag every embedding through PHP.
 			$detections = $this->detectionMapper->findByClusterIdWithoutFaceVector($this->cluster->getId());
@@ -117,8 +123,8 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	}
 
 	public function getChild($name): FacePhoto {
-		if (count($this->children) !== 0) {
-			foreach ($this->getChildren() as $child) {
+		if ($this->childrenLoaded) {
+			foreach ($this->children as $child) {
 				if ($child->getName() === $name) {
 					return $child;
 				}
@@ -161,6 +167,8 @@ final class FaceRoot implements ICollection, IMoveTarget {
 			}
 			$this->detectionMapper->invalidatePreviewDetectionCache($this->cluster->getId());
 			$this->previewImage = null;
+			$this->childrenLoaded = false;
+			$this->detectionCount = null;
 			return true;
 		}
 		throw new Forbidden('Not a photo with a detected face, you can only move photos from the faces collection or the unassigned-faces here');
@@ -179,6 +187,19 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	 */
 	public function getLastModified() : int {
 		return 0;
+	}
+
+	/**
+	 * Number of children for the nbItems DAV property. FacesHome preloads
+	 * the counts of all persons in the overview in one grouped query; when
+	 * no preloaded count is available (single person lookup), fall back to
+	 * the permission-checked count from ChildCountTrait.
+	 */
+	public function getChildCount(): int {
+		if ($this->detectionCount !== null) {
+			return $this->detectionCount;
+		}
+		return $this->countAccessibleChildren();
 	}
 
 	/**

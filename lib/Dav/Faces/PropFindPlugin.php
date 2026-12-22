@@ -124,7 +124,7 @@ final class PropFindPlugin extends ServerPlugin {
 			foreach ($fileIds as $fileId) {
 				$this->cachedDetections[$fileId] = [];
 			}
-			foreach ($this->faceDetectionMapper->findByFileIdsWithTitle($fileIds, $userId) as $detection) {
+			foreach ($this->faceDetectionMapper->findByFileIdsWithTitleWithoutFaceVector($fileIds, $userId) as $detection) {
 				$this->cachedDetections[$detection->getFileId()][] = $detection;
 			}
 		}
@@ -182,7 +182,7 @@ final class PropFindPlugin extends ServerPlugin {
 		if ($userId === null) {
 			return [];
 		}
-		return $this->faceDetectionMapper->findByFileIdWithTitle($fileId, $userId);
+		return $this->faceDetectionMapper->findByFileIdWithTitleWithoutFaceVector($fileId, $userId);
 	}
 
 	public function propFind(PropFind $propFind, INode $node): void {

@@ -131,6 +131,71 @@ final class FaceMapperAuditTest extends TestCase {
 		$this->assertSame(0, $this->detectionMapper->countByClusterId(999));
 	}
 
+	public function testFindClusterDetectionCountsByUserId(): void {
+		$this->createDetection('user1', 1, 7);
+		$this->createDetection('user1', 2, 7);
+		$this->createDetection('user1', 3, 8);
+		$this->createDetection('user2', 4, 7);
+		$this->createDetection('user1', 5, null);
+		$this->createDetection('user1', 6, -1);
+
+		$this->assertSame([7 => 2, 8 => 1], $this->detectionMapper->findClusterDetectionCountsByUserId('user1'));
+		$this->assertSame([7 => 1], $this->detectionMapper->findClusterDetectionCountsByUserId('user2'));
+		$this->assertSame([], $this->detectionMapper->findClusterDetectionCountsByUserId('nobody'));
+	}
+
+	public function testFindByUserIdReturnsOnlyNonEmptyUserClusters(): void {
+		$empty = new FaceCluster();
+		$empty->setUserId('user1');
+		$empty->setTitle('');
+		$this->clusterMapper->insert($empty);
+		$filled = new FaceCluster();
+		$filled->setUserId('user1');
+		$filled->setTitle('');
+		$this->clusterMapper->insert($filled);
+		$other = new FaceCluster();
+		$other->setUserId('user2');
+		$other->setTitle('');
+		$this->clusterMapper->insert($other);
+		$this->createDetection('user1', 1, $filled->getId());
+		$this->createDetection('user2', 2, $other->getId());
+
+		$found = $this->clusterMapper->findByUserId('user1');
+
+		$this->assertCount(1, $found);
+		$this->assertSame($filled->getId(), $found[0]->getId());
+	}
+
+	public function testFindByFileIdsWithTitleWithoutFaceVector(): void {
+		$cluster = new FaceCluster();
+		$cluster->setUserId('user1');
+		$cluster->setTitle('Alice');
+		$this->clusterMapper->insert($cluster);
+		$this->createDetection('user1', 10, $cluster->getId());
+		$this->createDetection('user1', 10, null);
+		$this->createDetection('user2', 10, $cluster->getId());
+
+		$full = $this->detectionMapper->findByFileIdsWithTitle([10], 'user1');
+		$light = $this->detectionMapper->findByFileIdsWithTitleWithoutFaceVector([10], 'user1');
+		$toArrays = function (array $entities): array {
+			$rows = array_map(fn ($detection) => $detection->toArray(), $entities);
+			usort($rows, fn ($a, $b) => $a['id'] <=> $b['id']);
+			return $rows;
+		};
+
+		// Same API output as the full query (toArray() never exposed the vector).
+		$this->assertSame($toArrays($full), $toArrays($light));
+		$this->assertContains('Alice', array_map(fn ($detection) => $detection->getTitle(), $light));
+		$this->assertCount(2, $light);
+		$vector = new \ReflectionProperty(FaceDetection::class, 'faceVector');
+		$vector->setAccessible(true);
+		foreach ($light as $detection) {
+			$this->assertNull($vector->getValue($detection));
+			$this->assertArrayNotHasKey('faceVector', $detection->toArray());
+		}
+		$this->assertCount(2, $this->detectionMapper->findByFileIdWithTitleWithoutFaceVector(10, 'user1'));
+	}
+
 	public function testFindByClusterIdWithoutFaceVector(): void {
 		$this->createDetection('user1', 42, 7);
 		$this->createDetection('user1', 43, 8);
@@ -329,6 +394,33 @@ final class FaceMapperAuditTest extends TestCase {
 
 		// Files 1 (twice) and 3 are accessible, file 2 is not: 3 detections.
 		$this->assertSame(3, $root->getChildCount());
+	}
+
+	public function testFaceRootUsesPreloadedDetectionCount(): void {
+		$cluster = new FaceCluster();
+		$cluster->setUserId('user1');
+		$cluster->setTitle('');
+		$this->clusterMapper->insert($cluster);
+
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$rootFolder = $this->createMock(IRootFolder::class);
+		$rootFolder->method('getUserFolder')->willReturn($this->createFolderMock([]));
+
+		$root = new FaceRoot(
+			$this->clusterMapper,
+			$cluster,
+			$user,
+			$this->detectionMapper,
+			$rootFolder,
+			$this->createMock(ITagManager::class),
+			$this->createMock(IPreview::class),
+			2,
+		);
+
+		// FacesHome preloads counts in one grouped query; the value is used
+		// without walking all detection file ids.
+		$this->assertSame(2, $root->getChildCount());
 	}
 
 	public function testUnassignedFacesHomeChildCountCountsAccessibleDetections(): void {
