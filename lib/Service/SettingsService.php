@@ -35,8 +35,17 @@ final class SettingsService {
 	 */
 	public const RECOGNIZE_BACKEND_APP_ID = 'recognize_backend';
 
+	public const FACE_CLUSTERING_PROVIDER_LOCAL = 'local';
+	public const FACE_CLUSTERING_PROVIDER_EXTERNAL = 'external';
+	/** @var list<string> */
+	private const FACE_CLUSTERING_PROVIDERS = [
+		self::FACE_CLUSTERING_PROVIDER_LOCAL,
+		self::FACE_CLUSTERING_PROVIDER_EXTERNAL,
+	];
+
 	/** @var array<string,string>  */
 	private const DEFAULTS = [
+		'clusterFaces.provider' => self::FACE_CLUSTERING_PROVIDER_LOCAL,
 		'tensorflow.cores' => '0',
 		'tensorflow.gpu' => 'false',
 		'tensorflow.purejs' => 'false',
@@ -155,6 +164,12 @@ final class SettingsService {
 			}
 			return $this->getTaskProcessingDefault() ? 'true' : 'false';
 		}
+		if ($key === 'clusterFaces.provider') {
+			$value = $this->config->getAppValueString($key, self::FACE_CLUSTERING_PROVIDER_LOCAL);
+			return in_array($value, self::FACE_CLUSTERING_PROVIDERS, true)
+				? $value
+				: self::FACE_CLUSTERING_PROVIDER_LOCAL;
+		}
 		$lazy = false;
 		if (in_array($key, self::LAZY_SETTINGS, true)) {
 			$lazy = true;
@@ -229,6 +244,15 @@ final class SettingsService {
 	}
 
 	/**
+	 * Whether Recognize itself runs the built-in PHP face clustering. When an
+	 * external provider (for example the recognize_backend grouping bridge) owns
+	 * face groups, the local clustering entry points must stay out of its way.
+	 */
+	public function isLocalFaceClusteringEnabled(): bool {
+		return $this->getSetting('clusterFaces.provider') === self::FACE_CLUSTERING_PROVIDER_LOCAL;
+	}
+
+	/**
 	 * @param string $key
 	 * @param string $value
 	 * @return void
@@ -237,6 +261,9 @@ final class SettingsService {
 	public function setSetting(string $key, string $value): void {
 		if (!array_key_exists($key, self::DEFAULTS)) {
 			throw new Exception('Unknown settings key '.$key);
+		}
+		if ($key === 'clusterFaces.provider' && !in_array($value, self::FACE_CLUSTERING_PROVIDERS, true)) {
+			throw new Exception('Unknown face clustering provider '.$value);
 		}
 		$isConfiguration = !in_array($key, self::STATE_SETTINGS, true);
 		$oldValue = $isConfiguration ? $this->getSetting($key) : null;

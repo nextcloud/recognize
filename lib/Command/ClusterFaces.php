@@ -55,6 +55,11 @@ final class ClusterFaces extends Command {
 	protected function execute(InputInterface $input, OutputInterface $output): int {
 		$this->logger->setCliOutput($output);
 
+		if (!$this->settingsService->isLocalFaceClusteringEnabled()) {
+			$output->writeln('Face clustering is provided externally (clusterFaces.provider=external); skipping built-in clustering.');
+			return 0;
+		}
+
 		try {
 			$userIds = $this->detectionMapper->findUserIds();
 		} catch (Exception $e) {

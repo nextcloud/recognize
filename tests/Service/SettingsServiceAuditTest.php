@@ -96,4 +96,43 @@ final class SettingsServiceAuditTest extends TestCase {
 
 		$this->service->setSetting('unknown', 'value');
 	}
+
+	public function testFaceClusteringProviderDefaultsToLocal(): void {
+		$this->assertSame(SettingsService::FACE_CLUSTERING_PROVIDER_LOCAL, $this->service->getSetting('clusterFaces.provider'));
+		$this->assertTrue($this->service->isLocalFaceClusteringEnabled());
+	}
+
+	public function testExternalFaceClusteringProviderCanBeSet(): void {
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->callback(function (CriticalActionPerformedEvent $event): bool {
+				$this->assertSame(['key' => 'clusterFaces.provider', 'value' => 'external', 'oldValue' => 'local'], $event->getParameters());
+				return true;
+			}));
+
+		$this->service->setSetting('clusterFaces.provider', SettingsService::FACE_CLUSTERING_PROVIDER_EXTERNAL);
+
+		$this->assertSame('external', $this->stored['clusterFaces.provider']);
+		$this->assertSame('external', $this->service->getSetting('clusterFaces.provider'));
+		$this->assertFalse($this->service->isLocalFaceClusteringEnabled());
+	}
+
+	public function testInvalidFaceClusteringProviderCannotBeSet(): void {
+		$this->eventDispatcher->expects($this->never())->method('dispatchTyped');
+
+		try {
+			$this->service->setSetting('clusterFaces.provider', 'unsupported');
+			$this->fail('Expected an exception for an unknown face clustering provider');
+		} catch (Exception $e) {
+			$this->assertStringContainsString('Unknown face clustering provider', $e->getMessage());
+		}
+		$this->assertArrayNotHasKey('clusterFaces.provider', $this->stored);
+	}
+
+	public function testInvalidStoredFaceClusteringProviderFallsBackToLocal(): void {
+		$this->stored['clusterFaces.provider'] = 'unsupported';
+
+		$this->assertSame(SettingsService::FACE_CLUSTERING_PROVIDER_LOCAL, $this->service->getSetting('clusterFaces.provider'));
+		$this->assertTrue($this->service->isLocalFaceClusteringEnabled());
+	}
 }
