@@ -242,6 +242,11 @@ final class FsActionService {
 			if (!$recurse) {
 				return;
 			}
+			// Prune excluded folders instead of walking their whole subtree
+			// (e.g. huge .zfs snapshot trees); their files are excluded anyway.
+			if ($this->ignoreService->isExcludedFolderPath($node->getInternalPath())) {
+				return;
+			}
 			// For normal inserts we probably get one event per node, but, when removing an ignore file,
 			// we only get the folder passed here, so we recurse.
 			try {
@@ -332,12 +337,9 @@ final class FsActionService {
 		$ignoredPaths = $this->ignoreService->getIgnoredDirectories($storageId, $ignoreMarkers);
 
 
-		foreach ($ignoredPaths as $ignoredPath) {
-			if (stripos($node->getInternalPath(), $ignoredPath ? $ignoredPath . '/' : $ignoredPath) === 0) {
-				return true;
-			}
-		}
-		return false;
+		$internalPath = $node->getInternalPath();
+		return $this->ignoreService->isPathIgnored($internalPath, $ignoredPaths)
+			|| $this->ignoreService->isExcludedFolderPath($internalPath);
 	}
 
 	public function onDeletion(int $nodeId, ?array $mimeTypes = null): void {
