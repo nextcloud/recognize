@@ -11,6 +11,7 @@ use OCA\Recognize\Service\SettingsService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
+use OCP\IConfig;
 use OCP\Settings\ISettings;
 
 final class AdminSettings implements ISettings {
@@ -18,6 +19,7 @@ final class AdminSettings implements ISettings {
 		private IInitialState $initialState,
 		private SettingsService $settingsService,
 		private IAppManager $appManager,
+		private IConfig $config,
 	) {
 	}
 
@@ -37,6 +39,12 @@ final class AdminSettings implements ISettings {
 
 		$this->initialState->provideInitialState('recognizeBackendInstalled', $this->settingsService->isRecognizeBackendInstalled());
 		$this->initialState->provideInitialState('faceEmbeddingDimensions', $this->settingsService->getFaceEmbeddingDimensions() ?? 0);
+
+		// 100 = not configured (the server default); values <= 23 are treated as
+		// configured by the server (including negative misconfigurations), so
+		// pass them through instead of hiding an active window (#1462).
+		$maintenanceWindowStart = $this->config->getSystemValueInt('maintenance_window_start', 100);
+		$this->initialState->provideInitialState('maintenanceWindowStart', $maintenanceWindowStart <= 23 ? $maintenanceWindowStart : 100);
 
 		return new TemplateResponse('recognize', 'admin');
 	}
