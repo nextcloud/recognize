@@ -20,6 +20,9 @@ use OCP\Files\Config\IUserMountCache;
 use Psr\Log\LoggerInterface;
 
 abstract class ClassifierJob extends TimedJob {
+	public const int MIN_INTERVAL_SECONDS = 60;
+	public const int MAX_INTERVAL_SECONDS = 3600;
+	public const int DEFAULT_INTERVAL_SECONDS = 60;
 
 	public function __construct(
 		ITimeFactory $time,
@@ -30,9 +33,19 @@ abstract class ClassifierJob extends TimedJob {
 		private SettingsService $settingsService,
 	) {
 		parent::__construct($time);
-		$this->setInterval(60);
+		$this->setInterval(self::clampIntervalSeconds($settingsService->getSetting('classifier.intervalSeconds')));
 		$this->setTimeSensitivity(self::TIME_INSENSITIVE);
 		$this->setAllowParallelRuns($settingsService->getSetting('concurrency.enabled') === 'true');
+	}
+
+	/**
+	 * Clamp the configured classifier job interval. SettingsService does not
+	 * validate values, so clamp here: below the minimum the jobs would churn
+	 * on every cron tick, above the maximum newly queued files would wait
+	 * too long to be picked up.
+	 */
+	public static function clampIntervalSeconds(string $value): int {
+		return max(self::MIN_INTERVAL_SECONDS, min(self::MAX_INTERVAL_SECONDS, (int) $value));
 	}
 
 	/**
