@@ -17,11 +17,11 @@ final class MrdBallTree extends BallTree {
 	private ?Labeled $dataset = null;
 	private array $nativeInterpointCache = [];
 	/**
-	 * @var array<array-key,list<float>>
+	 * @var array<array-key,float>
 	 */
 	private array $coreDistances = [];
 	/**
-	 * @var array<array-key,list<float>>
+	 * @var array<array-key,array<array-key,float>>
 	 */
 	private array $coreNeighborDistances = [];
 	private int $sampleSize;
@@ -187,6 +187,8 @@ final class MrdBallTree extends BallTree {
 	}
 
 	private function findNearestNeighbors($queryNode, $referenceNode, $k, $maxRange, &$bestDistances): void {
+		// Initialized defensively (#965): always overwritten by nodeDistance() below.
+		$nodeDistance = 0.0;
 		$nodeDistance = $this->nodeDistance($queryNode, $referenceNode);
 
 		if ($nodeDistance > 0.0) {
@@ -284,7 +286,7 @@ final class MrdBallTree extends BallTree {
 	 *
 	 * @internal
 	 *
-	 * @param array|null $oldCoreNeighbors
+	 * @param array<array-key,array<array-key,float>>|null $oldCoreNeighbors
 	 * @return array
 	 */
 
@@ -295,14 +297,24 @@ final class MrdBallTree extends BallTree {
 
 		$labels = $this->dataset->labels();
 
-		if ($oldCoreNeighbors !== null && !empty($oldCoreNeighbors) && count(reset($oldCoreNeighbors)) >= $this->sampleSize) {
+		if ($oldCoreNeighbors !== null && !empty($oldCoreNeighbors)) {
 			// Determine the search radius for core distances based on the largest old
 			// core distance (points father than that cannot shorten the old core distances)
 			$largestOldCoreDistance = 0.0;
 
 			// Utilize old (possibly stale) core distance data
 			foreach ($oldCoreNeighbors as $label => $oldDistances) {
-				$coreDistance = (array_values($oldDistances))[$this->sampleSize - 1];
+				// The fresh path can persist neighbor lists shorter than the
+				// sample size, so check each list instead of only the first.
+				if ($oldDistances === []) {
+					$coreDistance = INF;
+				} else {
+					$values = array_values($oldDistances);
+					sort($values);
+					$coreDistance = count($values) >= $this->sampleSize
+						? $values[$this->sampleSize - 1]
+						: $values[count($values) - 1];
+				}
 
 				if ($coreDistance > $largestOldCoreDistance) {
 					$largestOldCoreDistance = $coreDistance;
@@ -321,19 +333,40 @@ final class MrdBallTree extends BallTree {
 
 			foreach ($labels as $label) {
 				[$neighborLabels, $neighborDistances] = $this->cachedRange($label, $largestOldCoreDistance);
-				// TODO: cachedRange may not return $this->sampleSize number of labels.
-				$this->coreNeighborDistances[$label] = array_combine(array_slice($neighborLabels, 0, $this->sampleSize), array_slice($neighborDistances, 0, $this->sampleSize));
-				$this->coreDistances[$label] = $neighborDistances[$this->sampleSize - 1];
+				// cachedRange includes the sample itself at distance 0.
+				$neighbors = [];
+				foreach ($neighborLabels as $distanceKey => $neighborLabel) {
+					if ($neighborLabel !== $label) {
+						$neighbors[$neighborLabel] = $neighborDistances[$distanceKey];
+					}
+				}
+				asort($neighbors);
+
+				if (count($neighbors) < $this->sampleSize) {
+					// Fewer neighbors than the sample size are within the old
+					// radius; the true k-th neighbor may lie outside it, so use a
+					// full kNN search instead of underestimating the core distance.
+					[$neighborLabels, $neighborDistances] = $this->getCoreNeighbors($label, false);
+					$neighbors = [];
+					foreach ($neighborLabels as $distanceKey => $neighborLabel) {
+						if ($neighborLabel !== $label) {
+							$neighbors[$neighborLabel] = $neighborDistances[$distanceKey];
+						}
+					}
+					asort($neighbors);
+				}
+
+				$this->coreNeighborDistances[$label] = array_slice($neighbors, 0, $this->sampleSize, true);
+				$this->coreDistances[$label] = $this->coreNeighborDistances[$label] === []
+					? INF
+					: max($this->coreNeighborDistances[$label]);
 
 				// If one of the old vertices is within the update radius of this new vertex,
 				// check whether the old core distance needs to be updated.
-				foreach ($neighborLabels as $distanceKey => $neighborLabel) {
-					if (isset($oldCoreNeighbors[$neighborLabel])) {
-						$newDistance = $neighborDistances[$distanceKey];
-						if ($newDistance < $this->coreDistances[$neighborLabel]) {
-							$this->coreNeighborDistances[$neighborLabel][$label] = $newDistance;
-							$updatedOldCoreLabels[$neighborLabel] = true;
-						}
+				foreach ($neighbors as $neighborLabel => $newDistance) {
+					if (isset($oldCoreNeighbors[$neighborLabel]) && $newDistance < $this->coreDistances[$neighborLabel]) {
+						$this->coreNeighborDistances[$neighborLabel][$label] = $newDistance;
+						$updatedOldCoreLabels[$neighborLabel] = true;
 					}
 				}
 			}
@@ -341,13 +374,16 @@ final class MrdBallTree extends BallTree {
 			foreach (array_keys($updatedOldCoreLabels) as $label) {
 				asort($this->coreNeighborDistances[$label]);
 				$this->coreNeighborDistances[$label] = array_slice($this->coreNeighborDistances[$label], 0, $this->sampleSize, true);
-				$this->coreDistances[$label] = end($this->coreNeighborDistances[$label]);
+				$this->coreDistances[$label] = $this->lastCoreDistance($this->coreNeighborDistances[$label]);
 			}
 		} else { // $oldCoreNeighbors === null
 			$this->kNearestAll($this->sampleSize, INF);
 
 			foreach ($this->dataset->labels() as $label) {
-				$this->coreDistances[$label] = end($this->coreNeighborDistances[$label]);
+				$neighbors = $this->coreNeighborDistances[$label] ?? [];
+				// max(), not end(): with fewer neighbors than the sample size the
+				// list was never sorted, so end() would be an arbitrary neighbor.
+				$this->coreDistances[$label] = $neighbors === [] ? INF : max($neighbors);
 			}
 		}
 
@@ -375,7 +411,7 @@ final class MrdBallTree extends BallTree {
 				asort($this->coreNeighborDistances[$queryLabel]);
 
 				$this->coreNeighborDistances[$queryLabel] = array_slice($this->coreNeighborDistances[$queryLabel], 0, $this->sampleSize, true);
-				$this->coreDistances[$queryLabel] = end($this->coreNeighborDistances[$queryLabel]);
+				$this->coreDistances[$queryLabel] = $this->lastCoreDistance($this->coreNeighborDistances[$queryLabel]);
 			}
 		} else {
 			$this->coreNeighborDistances[$queryLabel][$referenceLabel] = $distance;
@@ -384,7 +420,7 @@ final class MrdBallTree extends BallTree {
 				asort($this->coreNeighborDistances[$queryLabel]);
 
 				$this->coreNeighborDistances[$queryLabel] = array_slice($this->coreNeighborDistances[$queryLabel], 0, $this->sampleSize, true);
-				$this->coreDistances[$queryLabel] = end($this->coreNeighborDistances[$queryLabel]);
+				$this->coreDistances[$queryLabel] = $this->lastCoreDistance($this->coreNeighborDistances[$queryLabel]);
 			}
 		}
 
@@ -395,7 +431,7 @@ final class MrdBallTree extends BallTree {
 				asort($this->coreNeighborDistances[$referenceLabel]);
 
 				$this->coreNeighborDistances[$referenceLabel] = array_slice($this->coreNeighborDistances[$referenceLabel], 0, $this->sampleSize, true);
-				$this->coreDistances[$referenceLabel] = end($this->coreNeighborDistances[$referenceLabel]);
+				$this->coreDistances[$referenceLabel] = $this->lastCoreDistance($this->coreNeighborDistances[$referenceLabel]);
 			}
 		} else {
 			$this->coreNeighborDistances[$referenceLabel][$queryLabel] = $distance;
@@ -403,7 +439,7 @@ final class MrdBallTree extends BallTree {
 			if (count($this->coreNeighborDistances[$referenceLabel]) > $this->sampleSize) {
 				asort($this->coreNeighborDistances[$referenceLabel]);
 				$this->coreNeighborDistances[$referenceLabel] = array_slice($this->coreNeighborDistances[$referenceLabel], 0, $this->sampleSize, true);
-				$this->coreDistances[$referenceLabel] = end($this->coreNeighborDistances[$referenceLabel]);
+				$this->coreDistances[$referenceLabel] = $this->lastCoreDistance($this->coreNeighborDistances[$referenceLabel]);
 			}
 		}
 
@@ -425,10 +461,22 @@ final class MrdBallTree extends BallTree {
 		return max($distance, $this->getCoreDistance($a), $this->getCoreDistance($b));
 	}
 
+	/**
+	 * @param array<array-key,float> $neighborDistances
+	 */
+	private function lastCoreDistance(array $neighborDistances): float {
+		$last = end($neighborDistances);
+		return $last === false ? INF : $last;
+	}
+
+	/**
+	 * @param int|string $label
+	 */
 	public function getCoreDistance($label): float {
 		if (!isset($this->coreDistances[$label])) {
 			[$labels, $distances] = $this->getCoreNeighbors($label);
-			$this->coreDistances[$label] = end($distances);
+			// max(), not end(): below the sample size the distances are unsorted.
+			$this->coreDistances[$label] = $distances === [] ? INF : max($distances);
 		}
 
 		return $this->coreDistances[$label];
@@ -470,7 +518,7 @@ final class MrdBallTree extends BallTree {
 	 * @param int|string $sampleLabel
 	 * @param bool $useCachedValues
 	 * @throws \OCA\Recognize\Vendor\Rubix\ML\Exceptions\InvalidArgumentException
-	 * @return array{list<mixed>,list<float>}
+	 * @return array{list<int|string>,list<float>}
 	 */
 	public function getCoreNeighbors($sampleLabel, bool $useCachedValues = true): array {
 		if ($useCachedValues && isset($this->coreNeighborDistances[$sampleLabel])) {
@@ -519,6 +567,7 @@ final class MrdBallTree extends BallTree {
 				array_multisort($stackDistances, SORT_DESC, $stack);
 			} elseif ($current instanceof DualTreeClique) {
 				$dataset = $current->dataset();
+				/** @var list<int|string> $neighborLabels */
 				$neighborLabels = $dataset->labels();
 
 				foreach ($dataset->samples() as $i => $neighbor) {
@@ -551,11 +600,11 @@ final class MrdBallTree extends BallTree {
 	 *
 	 * @internal
 	 *
-	 * @param int $sampleLabel
+	 * @param int|string $sampleLabel
 	 * @param float $radius
 	 * @throws \OCA\Recognize\Vendor\Rubix\ML\Exceptions\InvalidArgumentException
 	 * @throws \OCA\Recognize\Vendor\Rubix\ML\Exceptions\RuntimeException
-	 * @return array{list<mixed>,list<float>}
+	 * @return array{list<int|string>,list<float>}
 	 */
 	public function cachedRange($sampleLabel, float $radius): array {
 		$sampleKey = array_search($sampleLabel, $this->dataset->labels());
@@ -607,6 +656,7 @@ final class MrdBallTree extends BallTree {
 				}
 			} elseif ($current instanceof DualTreeClique) {
 				$dataset = $current->dataset();
+				/** @var list<int|string> $neighborLabels */
 				$neighborLabels = $dataset->labels();
 
 				foreach ($dataset->samples() as $i => $neighbor) {
