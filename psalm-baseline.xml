@@ -622,9 +622,6 @@
     <InvalidReturnType>
       <code><![CDATA[float|int]]></code>
     </InvalidReturnType>
-    <PossiblyNullArgument>
-      <code><![CDATA[$this->faceDetection->getClusterId()]]></code>
-    </PossiblyNullArgument>
   </file>
   <file src="lib/Dav/Faces/FaceRoot.php">
     <LessSpecificReturnStatement>

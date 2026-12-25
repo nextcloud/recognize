@@ -99,6 +99,60 @@ final class FaceMapperAuditTest extends TestCase {
 		$this->detectionMapper->deleteAll();
 	}
 
+	private function createDetection(string $userId, int $fileId, ?int $clusterId): FaceDetection {
+		$detection = new FaceDetection();
+		$detection->setUserId($userId);
+		$detection->setX(0.5);
+		$detection->setY(0.5);
+		$detection->setHeight(0.5);
+		$detection->setWidth(0.5);
+		$detection->setFileId($fileId);
+		$detection->setThreshold(0.0);
+		$detection->setClusterId($clusterId);
+		$detection->setVector([1, 2, 3, 4]);
+		$this->detectionMapper->insertWithoutDeduplication($detection);
+		return $detection;
+	}
+
+	public function testCountByClusterId(): void {
+		$this->createDetection('user1', 1, 7);
+		$this->createDetection('user1', 2, 7);
+		$this->createDetection('user2', 3, 7);
+		$this->createDetection('user1', 4, 8);
+		$this->createDetection('user1', 5, null);
+
+		$this->assertSame(3, $this->detectionMapper->countByClusterId(7));
+		$this->assertSame(1, $this->detectionMapper->countByClusterId(8));
+		$this->assertSame(0, $this->detectionMapper->countByClusterId(999));
+	}
+
+	public function testFindByClusterIdWithoutFaceVector(): void {
+		$this->createDetection('user1', 42, 7);
+		$this->createDetection('user1', 43, 8);
+
+		$found = $this->detectionMapper->findByClusterIdWithoutFaceVector(7);
+
+		$this->assertCount(1, $found);
+		$this->assertSame(42, $found[0]->getFileId());
+		$this->assertSame(7, $found[0]->getClusterId());
+		// The vector column is intentionally not loaded for listings.
+		$vector = new \ReflectionProperty(FaceDetection::class, 'faceVector');
+		$vector->setAccessible(true);
+		$this->assertNull($vector->getValue($found[0]));
+	}
+
+	public function testFindRejectedByUserIdWithoutFaceVector(): void {
+		$this->createDetection('user1', 1, -1);
+		$this->createDetection('user1', 2, 7);
+		$this->createDetection('user2', 3, -1);
+
+		$found = $this->detectionMapper->findRejectedByUserIdWithoutFaceVector('user1');
+
+		$this->assertCount(1, $found);
+		$this->assertSame(1, $found[0]->getFileId());
+		$this->assertSame(-1, $found[0]->getClusterId());
+	}
+
 	public function testDeleteAllDetectionsWithoutDetectionsIsNotLogged(): void {
 		$this->eventDispatcher->expects($this->never())->method('dispatchTyped');
 

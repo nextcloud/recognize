@@ -97,8 +97,11 @@ final class FacesHome implements ICollection {
 	 */
 	public function getChildren(): array {
 		if (count($this->children) === 0) {
+			// findByUserId() INNER JOINs the detections table, so every
+			// returned cluster already has at least one detection. The
+			// previous per-cluster count(findByClusterId()) filter cost one
+			// query (and a full entity load incl. vectors) per person.
 			$clusters = $this->faceClusterMapper->findByUserId($this->user->getUID());
-			$clusters = array_values(array_filter($clusters, fn ($cluster) => count($this->faceDetectionMapper->findByClusterId($cluster->getId())) > 0));
 			$this->children = array_map(function (FaceCluster $cluster) {
 				return new FaceRoot($this->faceClusterMapper, $cluster, $this->user, $this->faceDetectionMapper, $this->rootFolder, $this->tagManager, $this->previewManager);
 			}, $clusters);
