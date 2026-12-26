@@ -24,6 +24,7 @@ OC.L10N.register(
     "Resource usage" : "リソースの使用状況",
     "Cat" : "猫",
     "Architecture" : "アーキテクチャ",
+    "Building" : "建物",
     "Farm" : "農場",
     "Landscape" : "ランドスケープ",
     "Portrait" : "ポートレート",
