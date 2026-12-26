@@ -1,6 +1,7 @@
 const path = require('path')
 const fsSync = require('fs')
 const _ = require('lodash')
+const execa = require('execa')
 
 let tf, getPort, StaticServer
 let PUREJS = false
@@ -28,6 +29,33 @@ const Movinet = require('./movinet/MovinetModel.js')
 const { downloadAll } = require('./model-manager.js')
 
 if (process.argv.length < 3) throw new Error('Incorrect arguments: node classify.js ...<IMAGE_FILES> | node classify.js -')
+
+/**
+ * Movinet's conv3d ops can crash on GPU builds lacking the platform
+ * ("could not find registered platform"); rerun the file in a cpu-only
+ * subprocess so it still gets tagged instead of producing no labels.
+ */
+async function inferLabels(model, path) {
+	try {
+		const results = await model.inference(path, { topK: 6 })
+		return results
+			.filter(result => {
+				console.error(result)
+				return result.probability >= 0.85
+			})
+			.map(result => result.className)
+	} catch (e) {
+		if (PUREJS || process.env.RECOGNIZE_GPU !== 'true') {
+			throw e
+		}
+		console.error('Movinet inference failed, retrying without GPU')
+		console.error(e)
+		const { stdout } = await execa(process.execPath, [__filename, path], {
+			env: { ...process.env, RECOGNIZE_GPU: 'false' },
+		})
+		return JSON.parse(stdout)
+	}
+}
 
 /**
  *
@@ -66,19 +94,7 @@ async function main() {
 
 	for (const path of paths) {
 		try {
-			const results = await model.inference(path, {
-				topK: 6,
-			})
-
-			const threshold = 0.85
-
-			const labels = results
-				.filter(result => {
-					console.error(result)
-					return result.probability >= threshold
-				})
-				.map(result => result.className)
-
+			const labels = await inferLabels(model, path)
 			console.log(JSON.stringify(_.uniq(labels)))
 		} catch (e) {
 			console.error(e)
