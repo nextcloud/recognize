@@ -550,8 +550,8 @@ final class FaceDetectionMapper extends QBMapper {
 			->andWhere($qb->expr()->gt($qb->createFunction('d.y - d.height * 0.5'), $qb->createFunction('0')))
 			->andWhere($qb->expr()->gt($qb->createFunction('1 - (d.x + d.width) - d.width * 0.5'), $qb->createFunction('0')))
 			->andWhere($qb->expr()->gt($qb->createFunction('1 - (d.y + d.height) - d.height * 0.5'), $qb->createFunction('0')))
-			->addOrderBy('d.height', 'DESC')
-			->addOrderBy('d.width', 'DESC')
+			->addOrderBy($qb->createFunction('d.width * d.height'), 'DESC')
+			->addOrderBy('d.id', 'ASC')
 			->setMaxResults(1);
 		try {
 			$detection = $this->findEntity($qb);
@@ -560,8 +560,8 @@ final class FaceDetectionMapper extends QBMapper {
 			$qb->select($columns)
 				->from('recognize_face_detections', 'd')
 				->where($qb->expr()->eq('d.cluster_id', $qb->createPositionalParameter($clusterId)))
-				->addOrderBy('d.height', 'DESC')
-				->addOrderBy('d.width', 'DESC')
+				->addOrderBy($qb->createFunction('d.width * d.height'), 'DESC')
+				->addOrderBy('d.id', 'ASC')
 				->setMaxResults(1);
 			$detection = $this->findEntity($qb);
 		}
