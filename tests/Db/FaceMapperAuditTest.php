@@ -299,6 +299,23 @@ final class FaceMapperAuditTest extends TestCase {
 		$this->assertSame(2, $this->detectionMapper->findDetectionForPreviewImageByClusterId(9)->getFileId());
 	}
 
+	public function testFindDetectionForPreviewImageChoosesLargestFaceByArea(): void {
+		$tallNarrow = $this->createDetection('user1', 11, 10);
+		$tallNarrow->setX(0.15);
+		$tallNarrow->setY(0.25);
+		$tallNarrow->setWidth(0.2);
+		$tallNarrow->setHeight(0.4);
+		$this->detectionMapper->update($tallNarrow);
+		$largerArea = $this->createDetection('user1', 12, 10);
+		$largerArea->setX(0.2);
+		$largerArea->setY(0.2);
+		$largerArea->setWidth(0.35);
+		$largerArea->setHeight(0.35);
+		$this->detectionMapper->update($largerArea);
+
+		$this->assertSame(12, $this->detectionMapper->findDetectionForPreviewImageByClusterId(10)->getFileId());
+	}
+
 	public function testPreviewDetectionReferenceIsPersistedAndRecomputedWhenStale(): void {
 		$cluster = new FaceCluster();
 		$cluster->setUserId('user1');
