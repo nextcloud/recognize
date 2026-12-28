@@ -362,8 +362,15 @@ final class FaceMapperAuditTest extends TestCase {
 		// interface this server declares.
 		$folderClass = interface_exists(\OCP\Files\IUserFolder::class) ? \OCP\Files\IUserFolder::class : \OCP\Files\Folder::class;
 		$folder = $this->createMock($folderClass);
-		$folder->method('getFirstNodeById')
-			->willReturnCallback(fn (int $id): ?\OCP\Files\Node => in_array($id, $accessibleFileIds, true) ? $this->createMock(\OCP\Files\Node::class) : null);
+		$folder->method('getById')
+			->willReturnCallback(function (int $id) use ($accessibleFileIds): array {
+				if (!in_array($id, $accessibleFileIds, true)) {
+					return [];
+				}
+				$file = $this->createMock(\OCP\Files\File::class);
+				$file->method('isReadable')->willReturn(true);
+				return [$file];
+			});
 		return $folder;
 	}
 
