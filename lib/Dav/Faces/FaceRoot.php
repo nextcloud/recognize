@@ -14,7 +14,6 @@ use OCA\Recognize\Db\FaceDetectionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\DB\Exception;
-use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IPreview;
 use OCP\ITagManager;
@@ -112,11 +111,11 @@ final class FaceRoot implements ICollection, IMoveTarget {
 				// Resolve the node once here (permission-checked through the
 				// user folder) and hand it to the FacePhoto, instead of
 				// looking it up again for every property of every child.
-				$node = $userFolder->getFirstNodeById($detection->getFileId());
+				$node = $this->findReadableFile($userFolder, $detection->getFileId());
 				if ($node === null) {
 					continue;
 				}
-				$this->children[] = new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node instanceof File ? $node : null);
+				$this->children[] = new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node);
 			}
 		}
 		return $this->children;
@@ -140,7 +139,12 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		if ($detection->getUserId() !== $this->user->getUID() || $detection->getClusterId() !== $this->cluster->getId()) {
 			throw new NotFound();
 		}
-		return new FacePhoto($this->detectionMapper, $detection, $this->rootFolder->getUserFolder($this->user->getUID()), $this->tagManager, $this->previewManager);
+		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
+		$node = $this->findReadableFile($userFolder, $detection->getFileId());
+		if ($node === null) {
+			throw new NotFound();
+		}
+		return new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node);
 	}
 
 	public function childExists($name): bool {

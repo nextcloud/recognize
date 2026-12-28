@@ -9,7 +9,6 @@ namespace OCA\Recognize\Dav\Faces;
 
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
-use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IPreview;
 use OCP\ITagManager;
@@ -83,7 +82,12 @@ final class UnassignedFacesHome implements ICollection {
 			throw new NotFound();
 		}
 
-		return new UnassignedFacePhoto($this->faceDetectionMapper, $detection, $this->rootFolder->getUserFolder($this->user->getUID()), $this->tagManager, $this->previewManager);
+		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
+		$node = $this->findReadableFile($userFolder, $detection->getFileId());
+		if ($node === null) {
+			throw new NotFound();
+		}
+		return new UnassignedFacePhoto($this->faceDetectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node);
 	}
 
 	public function childExists($name): bool {
@@ -110,7 +114,7 @@ final class UnassignedFacesHome implements ICollection {
 		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
 		$this->children = [];
 		foreach ($detections as $detection) {
-			$node = $userFolder->getFirstNodeById($detection->getFileId());
+			$node = $this->findReadableFile($userFolder, $detection->getFileId());
 			if ($node === null) {
 				continue;
 			}
@@ -120,7 +124,7 @@ final class UnassignedFacesHome implements ICollection {
 				$userFolder,
 				$this->tagManager,
 				$this->previewManager,
-				$node instanceof File ? $node : null
+				$node
 			);
 		}
 

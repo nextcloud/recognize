@@ -7,13 +7,14 @@
 declare(strict_types=1);
 namespace OCA\Recognize\Dav\Faces;
 
+use OCP\Files\File;
 use OCP\Files\Folder;
 
 /**
  * Permission-checked child counting for the faces DAV collections:
  * counts exactly the detections getChildren() would list (accessible
- * through the user folder, duplicates included), without building
- * the child node objects.
+ * through a readable mount in the user folder, duplicates included), without
+ * building the child node objects.
  */
 trait ChildCountTrait {
 	/**
@@ -41,7 +42,7 @@ trait ChildCountTrait {
 		$userFolder = $this->getChildUserFolder();
 		$accessible = [];
 		foreach (array_unique($fileIds) as $fileId) {
-			if ($userFolder->getFirstNodeById($fileId) !== null) {
+			if ($this->findReadableFile($userFolder, $fileId) !== null) {
 				$accessible[$fileId] = true;
 			}
 		}
@@ -52,5 +53,14 @@ trait ChildCountTrait {
 			}
 		}
 		return $count;
+	}
+
+	protected function findReadableFile(Folder $userFolder, int $fileId): ?File {
+		foreach ($userFolder->getById($fileId) as $node) {
+			if ($node instanceof File && $node->isReadable()) {
+				return $node;
+			}
+		}
+		return null;
 	}
 }
