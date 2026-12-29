@@ -62,14 +62,14 @@ final class MrdBallTree extends BallTree {
 	 */
 	public function nodeDistance($queryNode, $referenceNode): float {
 		// Use cache to accelerate repeated queries
-		if ($this->nodeIds->contains($queryNode)) {
+		if ($this->nodeIds->offsetExists($queryNode)) {
 			$queryNodeId = $this->nodeIds[$queryNode];
 		} else {
 			$queryNodeId = $this->nodeIds->count();
 			$this->nodeIds[$queryNode] = $queryNodeId;
 		}
 
-		if ($this->nodeIds->contains($referenceNode)) {
+		if ($this->nodeIds->offsetExists($referenceNode)) {
 			$referenceNodeId = $this->nodeIds[$referenceNode];
 		} else {
 			$referenceNodeId = $this->nodeIds->count();
@@ -187,8 +187,6 @@ final class MrdBallTree extends BallTree {
 	}
 
 	private function findNearestNeighbors($queryNode, $referenceNode, $k, $maxRange, &$bestDistances): void {
-		// Initialized defensively (#965): always overwritten by nodeDistance() below.
-		$nodeDistance = 0.0;
 		$nodeDistance = $this->nodeDistance($queryNode, $referenceNode);
 
 		if ($nodeDistance > 0.0) {
