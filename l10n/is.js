@@ -10,6 +10,7 @@ OC.L10N.register(
     "{time} ago" : "fyrir {time} síðan",
     "Status" : "Staða",
     "Background jobs" : "Verk í bakgrunni",
+    "Nature" : "Náttúra",
     "Architecture" : "Tölvuhögun",
     "Building" : "Bygging",
     "Farm" : "Býli",
