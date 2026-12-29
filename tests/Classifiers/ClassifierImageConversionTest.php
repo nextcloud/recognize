@@ -56,7 +56,6 @@ final class ClassifierImageConversionTest extends TestCase {
 		ob_start();
 		imagepng($image);
 		$bytes = ob_get_clean();
-		imagedestroy($image);
 		self::assertNotFalse($bytes);
 		return $bytes;
 	}
@@ -99,7 +98,6 @@ final class ClassifierImageConversionTest extends TestCase {
 
 	private function convert(Classifier $classifier, File $file): ?string {
 		$method = new \ReflectionMethod(Classifier::class, 'getConvertedFilePath');
-		$method->setAccessible(true);
 		/** @var string|null $result */
 		$result = $method->invoke($classifier, $file);
 		return $result;
@@ -197,7 +195,6 @@ final class ClassifierImageConversionTest extends TestCase {
 
 	public function testGdCanDecodeImageType(): void {
 		$method = new \ReflectionMethod(Classifier::class, 'gdCanDecodeImageType');
-		$method->setAccessible(true);
 
 		$this->assertTrue($method->invoke(null, IMAGETYPE_JPEG));
 		$this->assertTrue($method->invoke(null, IMAGETYPE_PNG));
@@ -215,7 +212,6 @@ final class ClassifierImageConversionTest extends TestCase {
 
 	public function testNodeCanDecodeImageType(): void {
 		$method = new \ReflectionMethod(Classifier::class, 'nodeCanDecodeImageType');
-		$method->setAccessible(true);
 
 		// Formats the Node classifiers decode natively, even without GD.
 		$this->assertTrue($method->invoke(null, IMAGETYPE_JPEG));
@@ -241,7 +237,6 @@ final class ClassifierImageConversionTest extends TestCase {
 		ob_start();
 		imagebmp($image);
 		$bytes = ob_get_clean();
-		imagedestroy($image);
 		self::assertNotFalse($bytes);
 
 		$preview = $this->createMock(IPreview::class);
@@ -259,7 +254,6 @@ final class ClassifierImageConversionTest extends TestCase {
 		self::assertNotFalse($image);
 		ob_start();
 		if (!function_exists('imagewebp')) {
-			imagedestroy($image);
 			ob_end_clean();
 			// GD cannot decode WebP and Node cannot decode it either: skip.
 			$preview = $this->createMock(IPreview::class);
@@ -271,7 +265,6 @@ final class ClassifierImageConversionTest extends TestCase {
 		}
 		imagewebp($image);
 		$bytes = ob_get_clean();
-		imagedestroy($image);
 		self::assertNotFalse($bytes);
 
 		$preview = $this->createMock(IPreview::class);
@@ -289,5 +282,8 @@ final class ClassifierImageConversionTest extends TestCase {
 		$result = $this->convert($classifier, $file);
 		$this->assertSame($previewPath, $result);
 		$this->assertStringStartsWith("\xFF\xD8\xFF", (string)file_get_contents($previewPath));
+		$dimensions = getimagesize($previewPath);
+		self::assertNotFalse($dimensions);
+		self::assertSame([1, 1], array_slice($dimensions, 0, 2));
 	}
 }

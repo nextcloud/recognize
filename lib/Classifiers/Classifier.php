@@ -567,10 +567,8 @@ abstract class Classifier {
 			$previewImage = $this->flattenOntoWhite($previewImage);
 			$use_gd_quality = (int)\OCP\Server::get(IConfig::class)->getSystemValue('recognize.preview.quality', '100');
 			if (imagejpeg($previewImage, $tmpname, $use_gd_quality) === false) {
-				imagedestroy($previewImage);
 				throw new \OCA\Recognize\Exception\Exception('Could not copy preview file to temp folder');
 			}
-			imagedestroy($previewImage);
 		}
 
 		return $tmpname;
@@ -605,24 +603,21 @@ abstract class Classifier {
 		$maxWidth = (float) self::TEMP_FILE_DIMENSION;
 		$maxHeight = (float) self::TEMP_FILE_DIMENSION;
 
-		if ($forceConvert || $width > $maxWidth || $height > $maxHeight) {
-			// Never upscale: small images that only need transcoding keep
-			// their dimensions and are just re-encoded as JPEG.
-			$scale = min(1.0, $maxWidth / $width, $maxHeight / $height);
+		if ($width > $maxWidth || $height > $maxHeight) {
+			$scale = min($maxWidth / $width, $maxHeight / $height);
 			$newWidth = max(1, (int)round($width * $scale));
 			$newHeight = max(1, (int)round($height * $scale));
 			$scaled = imagescale($image, $newWidth, $newHeight);
 			if ($scaled === false) {
-				imagedestroy($image);
 				throw new \OCA\Recognize\Exception\Exception('Could not scale image for preview with gdlib');
 			}
-			imagedestroy($image);
-			// Flatten transparency onto white so transparent WebP/PNG areas
-			// do not turn black when encoded as JPEG.
-			$previewImage = $this->flattenOntoWhite($scaled);
-		} else {
+			$image = $scaled;
+		} elseif (!$forceConvert) {
 			return $path;
 		}
+
+		$previewImage = $this->flattenOntoWhite($image);
+		unset($image, $scaled);
 
 		// Create a temporary file *with the correct extension*
 		$tmpname = $this->tempManager->getTemporaryFile('.jpg');
@@ -633,18 +628,15 @@ abstract class Classifier {
 
 		$use_gd_quality = (int)\OCP\Server::get(IConfig::class)->getSystemValue('recognize.preview.quality', '100');
 		if (imagejpeg($previewImage, $tmpname, $use_gd_quality) === false) {
-			imagedestroy($previewImage);
 			throw new \OCA\Recognize\Exception\Exception('Could not copy preview file to temp folder');
 		}
-		imagedestroy($previewImage);
 
 		return $tmpname;
 	}
 
 	/**
 	 * Copy an image onto a white truecolor canvas so alpha channel areas are
-	 * white instead of black after imagejpeg(). The source image is destroyed.
-	 *
+	 * white instead of black after imagejpeg().
 	 */
 	private function flattenOntoWhite(\GdImage $image): \GdImage {
 		$width = imagesx($image);
@@ -659,7 +651,6 @@ abstract class Classifier {
 		}
 		imagealphablending($canvas, true);
 		imagecopyresampled($canvas, $image, 0, 0, 0, 0, $width, $height, $width, $height);
-		imagedestroy($image);
 		return $canvas;
 	}
 }
