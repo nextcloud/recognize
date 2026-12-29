@@ -18,6 +18,10 @@ on:
       - 'tests/select-contact-photos.js'
   workflow_dispatch:
 
+concurrency:
+  group: cluster-faces-test-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   APP_NAME: recognize
   # Ground truth annotations are matched to detections by IoU rather than by

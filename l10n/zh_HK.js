@@ -81,6 +81,8 @@ OC.L10N.register(
     "Enable face recognition (groups photos by faces that appear in them; UI is in the photos app)" : "啟用人臉識別（按出現在照片中的人臉對照片進行分組；該功能的 UI 在照片應用程式中）",
     "The number of files to process per job run (A job will be scheduled every 5 minutes; For normal operation ~500 or more, in WASM mode ~50 is recommended)" : "每次工作執行時要處理的檔案數目（每 5 分鐘會排程一次工作；一般運作建議約 500 個或以上，WASM 模式則建議約 50 個）",
     "The maximum number of face clustering processes to run at the same time (Each one can take up to the PHP memory limit)" : "可同時執行的人臉分群處理程序數目上限（每個處理程序最多可佔用達 PHP 記憶體上限的記憶體）",
+    "Link recognized people to contacts automatically (compares the photos of contacts with the recognized faces once a day; links can be changed in the Photos and Contacts apps)" : "自動將已辨識的人物與聯絡人建立關聯（每天將聯絡人的相片與已辨識的臉孔比對一次；可在「相片」及「聯絡人」應用程式中更改關聯）",
+    "With the TaskProcessing backend, contact photos are handed over for analysis in a hidden folder \".recognize-contact-photos\" in the home folder of each user. They are deleted again once they are analyzed." : "使用 TaskProcessing 後端時，聯絡人的相片會透過每位用戶主資料夾中的隱藏資料夾「.recognize-contact-photos」提交分析，並於分析完成後刪除。",
     "Object detection & landmark recognition" : "物體檢測和地標識別",
     "Object recognition is working." : "物體識別中。",
     "An error occurred during object recognition, please check the Nextcloud logs." : "物體識別出錯，請查看 Nextcloud 記錄。",
