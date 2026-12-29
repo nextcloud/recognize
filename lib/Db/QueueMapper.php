@@ -167,9 +167,11 @@ final class QueueMapper extends QBMapper {
 			/** @var list<int|string> $rows */
 			$rows = $result->fetchAll(\PDO::FETCH_COLUMN);
 			$result->closeCursor();
-			$found = array_merge($found, array_map('intval', $rows));
+			foreach ($rows as $row) {
+				$found[] = (int)$row;
+			}
 		}
-		return array_values(array_unique($found));
+		return $found;
 	}
 
 	/**

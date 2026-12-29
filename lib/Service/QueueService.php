@@ -93,8 +93,8 @@ final class QueueService {
 	}
 
 	/**
-	 * Batch variant of insertIntoQueue(): one existence query and multi-row
-	 * inserts for many files instead of per-file round trips, and one job
+	 * Batch variant of insertIntoQueue(): check existing files in chunks,
+	 * insert new files in a transaction and run one job
 	 * scheduling check per (storage, root) instead of per file.
 	 *
 	 * @param list<QueueFile> $files
