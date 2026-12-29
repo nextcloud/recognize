@@ -17,7 +17,6 @@ final class StorageServiceLikePatternTest extends TestCase {
 	 */
 	public function testIgnorePathLikePattern(string $path, string $expected): void {
 		$method = new \ReflectionMethod(StorageService::class, 'ignorePathLikePattern');
-		$method->setAccessible(true);
 		$this->assertSame($expected, $method->invoke(null, $path));
 	}
 
