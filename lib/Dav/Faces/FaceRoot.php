@@ -101,7 +101,6 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	 */
 	public function getChildren(): array {
 		if (!$this->childrenLoaded) {
-			$this->childrenLoaded = true;
 			// Without face vectors: listing a person with thousands of
 			// detections must not drag every embedding through PHP.
 			$detections = $this->detectionMapper->findByClusterIdWithoutFaceVector($this->cluster->getId());
@@ -117,6 +116,7 @@ final class FaceRoot implements ICollection, IMoveTarget {
 				}
 				$this->children[] = new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node);
 			}
+			$this->childrenLoaded = true;
 		}
 		return $this->children;
 	}

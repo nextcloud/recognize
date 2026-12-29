@@ -17,6 +17,10 @@ on:
       - 'package.json'
       - 'composer.lock'
 
+concurrency:
+  group: full-run-test-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   APP_NAME: recognize
 

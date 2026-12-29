@@ -107,7 +107,6 @@ final class UnassignedFacesHome implements ICollection {
 		if ($this->childrenLoaded) {
 			return $this->children;
 		}
-		$this->childrenLoaded = true;
 
 		// Without face vectors: see FaceRoot::getChildren().
 		$detections = $this->faceDetectionMapper->findRejectedByUserIdWithoutFaceVector($this->user->getUID());
@@ -128,6 +127,7 @@ final class UnassignedFacesHome implements ICollection {
 			);
 		}
 
+		$this->childrenLoaded = true;
 		return $this->children;
 	}
 
