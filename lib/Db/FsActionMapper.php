@@ -164,7 +164,20 @@ final class FsActionMapper extends QBMapper {
 			$accessUpdate = new FsAccessUpdate();
 			$accessUpdate->setStorageId($storageId);
 			$accessUpdate->setRootId($rootId);
-			$this->insert($accessUpdate);
+			// Atomic insert: ON CONFLICT DO NOTHING (PgSQL/SQLite) / INSERT IGNORE
+			// (MySQL). If a concurrent event already inserted the same
+			// (storage_id, root_id), zero rows are affected instead of an exception
+			// being raised — no unique violation can abort an outer transaction on
+			// PostgreSQL, and nothing needs to be caught here.
+			$affected = $this->db->insertIgnoreConflict(FsAccessUpdate::$tableName, [
+				'storage_id' => $storageId,
+				'root_id' => $rootId,
+			]);
+			if ($affected === 0) {
+				// The concurrent event inserted the row and queued the processing
+				// job; return the persisted row.
+				return $this->findByStorageIdAndRootId(FsAccessUpdate::class, $storageId, $rootId);
+			}
 			$arguments = [ 'type' => FsAccessUpdate::class, 'storage_id' => $storageId ];
 			if (!$this->jobList->has(ProcessFsActionsJob::class, $arguments)) {
 				$this->jobList->add(ProcessFsActionsJob::class, $arguments);
@@ -189,7 +202,16 @@ final class FsActionMapper extends QBMapper {
 			$creation->setStorageId($storageId);
 			$creation->setRootId($rootId);
 			$creation->setUserId($userId);
-			$this->insert($creation);
+			// Atomic insert, see insertAccessUpdate().
+			$affected = $this->db->insertIgnoreConflict(FsCreation::$tableName, [
+				'storage_id' => $storageId,
+				'root_id' => $rootId,
+				'user_id' => $userId,
+			]);
+			if ($affected === 0) {
+				// The concurrent event inserted the row and queued the processing job.
+				return $this->findByStorageIdAndRootId(FsCreation::class, $storageId, $rootId);
+			}
 			$arguments = [ 'type' => FsCreation::class, 'storage_id' => $storageId ];
 			if (!$this->jobList->has(ProcessFsActionsJob::class, $arguments)) {
 				$this->jobList->add(ProcessFsActionsJob::class, $arguments);
@@ -212,7 +234,15 @@ final class FsActionMapper extends QBMapper {
 			$deletion = new FsDeletion();
 			$deletion->setStorageId($storageId);
 			$deletion->setNodeId($nodeId);
-			$this->insert($deletion);
+			// Atomic insert, see insertAccessUpdate().
+			$affected = $this->db->insertIgnoreConflict(FsDeletion::$tableName, [
+				'storage_id' => $storageId,
+				'node_id' => $nodeId,
+			]);
+			if ($affected === 0) {
+				// The concurrent event inserted the row and queued the processing job.
+				return $this->findByStorageIdAndRootId(FsDeletion::class, $storageId, $nodeId);
+			}
 			$arguments = [ 'type' => FsDeletion::class, 'storage_id' => $storageId ];
 			if (!$this->jobList->has(ProcessFsActionsJob::class, $arguments)) {
 				$this->jobList->add(ProcessFsActionsJob::class, $arguments);
