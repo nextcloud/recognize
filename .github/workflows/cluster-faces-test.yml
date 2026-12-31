@@ -631,6 +631,12 @@ jobs:
         run: |
           rm -f data/nextcloud.db-wal data/nextcloud.db-shm
           cp nextcloud-cache.db data/nextcloud.db
+          # The snapshot can list the temporary contact photo hand-over folder of
+          # an earlier run in its file cache although the folder is not part of
+          # the cache. Drop the stale entries so contact linking creates it again
+          # on this runner.
+          rm -rf data/admin/files/.recognize-contact-photos
+          sqlite3 data/nextcloud.db "DELETE FROM oc_filecache_extended WHERE fileid IN (SELECT fileid FROM oc_filecache WHERE path = 'files/.recognize-contact-photos' OR path LIKE 'files/.recognize-contact-photos/%'); DELETE FROM oc_filecache WHERE path = 'files/.recognize-contact-photos' OR path LIKE 'files/.recognize-contact-photos/%';"
 
       # The remaining classification steps only run on a cache miss. The ExApp is
       # deployed either way, because linking contacts hands the contact photos to it.
