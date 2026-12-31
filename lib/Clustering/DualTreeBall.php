@@ -103,6 +103,13 @@ final class DualTreeBall extends Ball {
 	 * @return self
 	 */
 	public static function split(Labeled $dataset, Distance $kernel): self {
+		if ($dataset->empty()) {
+			// Nothing to split (callers should not reach this; grow() only
+			// splits non-empty subsets). An empty hypersphere with radius 0
+			// is harmless where max()/argmax() on empty distances throw.
+			return new self([], 0.0, [$dataset, $dataset]);
+		}
+
 		$center = [];
 
 		foreach ($dataset->features() as $column => $values) {
@@ -119,7 +126,7 @@ final class DualTreeBall extends Ball {
 			$distances[] = $kernel->compute($sample, $center);
 		}
 
-		$radius = max($distances) ?: 0.0;
+		$radius = $distances === [] ? 0.0 : (max($distances) ?: 0.0);
 
 		$leftCentroid = $dataset->sample(argmax($distances));
 

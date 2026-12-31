@@ -52,9 +52,6 @@
     </MixedArrayAccess>
   </file>
   <file src="lib/Clustering/DualTreeBall.php">
-    <ArgumentTypeCoercion>
-      <code><![CDATA[$distances]]></code>
-    </ArgumentTypeCoercion>
     <MissingParamType>
       <code><![CDATA[$longestDistance]]></code>
     </MissingParamType>
@@ -92,9 +89,6 @@
     </UndefinedInterfaceMethod>
   </file>
   <file src="lib/Clustering/DualTreeClique.php">
-    <ArgumentTypeCoercion>
-      <code><![CDATA[$distances]]></code>
-    </ArgumentTypeCoercion>
     <MixedArgument>
       <code><![CDATA[$values]]></code>
       <code><![CDATA[$values]]></code>
@@ -135,29 +129,9 @@
       <code><![CDATA[$a_vector]]></code>
       <code><![CDATA[$b_vector]]></code>
     </ArgumentTypeCoercion>
-    <FalsableReturnStatement>
-      <code><![CDATA[$this->coreDistances[$label]]]></code>
-      <code><![CDATA[$this->coreDistances[$queryLabel] ?? INF]]></code>
-    </FalsableReturnStatement>
     <InvalidNullableReturnType>
       <code><![CDATA[Labeled]]></code>
     </InvalidNullableReturnType>
-    <InvalidPropertyAssignmentValue>
-      <code><![CDATA[$this->coreDistances]]></code>
-      <code><![CDATA[$this->coreDistances]]></code>
-      <code><![CDATA[$this->coreDistances]]></code>
-      <code><![CDATA[$this->coreDistances]]></code>
-      <code><![CDATA[$this->coreDistances]]></code>
-      <code><![CDATA[$this->coreDistances]]></code>
-    </InvalidPropertyAssignmentValue>
-    <InvalidReturnStatement>
-      <code><![CDATA[$this->coreDistances[$label]]]></code>
-      <code><![CDATA[$this->coreDistances[$queryLabel] ?? INF]]></code>
-    </InvalidReturnStatement>
-    <InvalidReturnType>
-      <code><![CDATA[float]]></code>
-      <code><![CDATA[float]]></code>
-    </InvalidReturnType>
     <LessSpecificReturnStatement>
       <code><![CDATA[$this->root]]></code>
     </LessSpecificReturnStatement>
@@ -167,7 +141,6 @@
       <code><![CDATA[$bestDistances]]></code>
       <code><![CDATA[$k]]></code>
       <code><![CDATA[$k]]></code>
-      <code><![CDATA[$label]]></code>
       <code><![CDATA[$maxRange]]></code>
       <code><![CDATA[$queryNode]]></code>
       <code><![CDATA[$referenceNode]]></code>
@@ -180,7 +153,6 @@
       <code><![CDATA[$longestLeft]]></code>
       <code><![CDATA[$longestRight]]></code>
       <code><![CDATA[$maxRange]]></code>
-      <code><![CDATA[$oldDistances]]></code>
       <code><![CDATA[$queryLeft->radius()]]></code>
       <code><![CDATA[$queryNode]]></code>
       <code><![CDATA[$queryNode->radius()]]></code>
@@ -190,17 +162,12 @@
       <code><![CDATA[$querySample]]></code>
       <code><![CDATA[$referenceNode]]></code>
       <code><![CDATA[$referenceSample]]></code>
-      <code><![CDATA[$this->coreNeighborDistances[$label]]]></code>
-      <code><![CDATA[$this->coreNeighborDistances[$label]]]></code>
-      <code><![CDATA[reset($oldCoreNeighbors)]]></code>
     </MixedArgument>
     <MixedArgumentTypeCoercion>
-      <code><![CDATA[$largestOldCoreDistance]]></code>
       <code><![CDATA[$sample]]></code>
       <code><![CDATA[$sample]]></code>
       <code><![CDATA[$sampleKey]]></code>
       <code><![CDATA[$sampleKey]]></code>
-      <code><![CDATA[array_slice($neighborLabels, 0, $this->sampleSize)]]></code>
     </MixedArgumentTypeCoercion>
     <MixedArrayAccess>
       <code><![CDATA[$queryLabels[$queryKey]]]></code>
@@ -208,7 +175,6 @@
       <code><![CDATA[$this->nativeInterpointCache[$smallIndex][$largeIndex]]]></code>
     </MixedArrayAccess>
     <MixedArrayAssignment>
-      <code><![CDATA[$this->coreNeighborDistances[$neighborLabel][$label]]]></code>
       <code><![CDATA[$this->nativeInterpointCache[$smallIndex][$largeIndex]]]></code>
       <code><![CDATA[$this->nodeDistances[$smallIndex][$largeIndex]]]></code>
     </MixedArrayAssignment>
@@ -218,15 +184,10 @@
       <code><![CDATA[$bestDistances[$queryLabel]]]></code>
       <code><![CDATA[$coreNeighborDistances[$referenceLabel]]]></code>
       <code><![CDATA[$oldCoreNeighbors[$label]]]></code>
-      <code><![CDATA[$oldCoreNeighbors[$neighborLabel]]]></code>
       <code><![CDATA[$queryLabels[$queryKey]]]></code>
       <code><![CDATA[$referenceLabels[$referenceKey]]]></code>
       <code><![CDATA[$this->coreDistances[$label]]]></code>
       <code><![CDATA[$this->coreDistances[$label]]]></code>
-      <code><![CDATA[$this->coreDistances[$label]]]></code>
-      <code><![CDATA[$this->coreDistances[$label]]]></code>
-      <code><![CDATA[$this->coreDistances[$neighborLabel]]]></code>
-      <code><![CDATA[$this->coreDistances[$queryLabel]]]></code>
       <code><![CDATA[$this->coreDistances[$queryLabel]]]></code>
       <code><![CDATA[$this->coreDistances[$queryLabel]]]></code>
       <code><![CDATA[$this->coreDistances[$queryLabel]]]></code>
@@ -239,7 +200,6 @@
       <code><![CDATA[$this->coreNeighborDistances[$b][$a]]]></code>
       <code><![CDATA[$this->coreNeighborDistances[$label]]]></code>
       <code><![CDATA[$this->coreNeighborDistances[$label]]]></code>
-      <code><![CDATA[$this->coreNeighborDistances[$neighborLabel]]]></code>
       <code><![CDATA[$this->coreNeighborDistances[$neighborLabel][$label]]]></code>
       <code><![CDATA[$this->coreNeighborDistances[$queryLabel]]]></code>
       <code><![CDATA[$this->coreNeighborDistances[$queryLabel]]]></code>
@@ -263,7 +223,6 @@
       <code><![CDATA[$this->nodeDistances[$smallIndex]]]></code>
       <code><![CDATA[$this->nodeDistances[$smallIndex][$largeIndex]]]></code>
       <code><![CDATA[$this->nodeDistances[$smallIndex][$largeIndex]]]></code>
-      <code><![CDATA[$updatedOldCoreLabels[$neighborLabel]]]></code>
     </MixedArrayOffset>
     <MixedArrayTypeCoercion>
       <code><![CDATA[$this->nodeDistances[$smallIndex]]]></code>
@@ -274,8 +233,6 @@
       <code><![CDATA[$label]]></code>
       <code><![CDATA[$label]]></code>
       <code><![CDATA[$label]]></code>
-      <code><![CDATA[$labels[]]]></code>
-      <code><![CDATA[$labels[]]]></code>
       <code><![CDATA[$largeIndex]]></code>
       <code><![CDATA[$largeIndex]]></code>
       <code><![CDATA[$largeIndex]]></code>
@@ -285,9 +242,7 @@
       <code><![CDATA[$longestLeft]]></code>
       <code><![CDATA[$longestRight]]></code>
       <code><![CDATA[$longestRight]]></code>
-      <code><![CDATA[$neighborLabel]]></code>
       <code><![CDATA[$nodeDistance]]></code>
-      <code><![CDATA[$oldDistances]]></code>
       <code><![CDATA[$queryKey]]></code>
       <code><![CDATA[$queryLabel]]></code>
       <code><![CDATA[$queryLabels]]></code>
@@ -349,12 +304,6 @@
       <code><![CDATA[$queryNode->radius() - $queryRight->radius()]]></code>
       <code><![CDATA[min($longestLeft, $longestRight)]]></code>
     </MixedOperand>
-    <MixedPropertyTypeCoercion>
-      <code><![CDATA[$this->coreDistances]]></code>
-      <code><![CDATA[$this->coreDistances]]></code>
-      <code><![CDATA[$this->coreDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-    </MixedPropertyTypeCoercion>
     <MixedReturnStatement>
       <code><![CDATA[$nodeDistance]]></code>
       <code><![CDATA[$nodeDistance]]></code>
@@ -383,25 +332,9 @@
       <code><![CDATA[dataset]]></code>
       <code><![CDATA[dataset]]></code>
     </PossiblyUndefinedMethod>
-    <PropertyTypeCoercion>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-      <code><![CDATA[$this->coreNeighborDistances]]></code>
-    </PropertyTypeCoercion>
     <RedundantCastGivenDocblockType>
       <code><![CDATA[(float) min($longestDistance, 2.0 * $queryNode->radius() + $shortestDistance)]]></code>
     </RedundantCastGivenDocblockType>
-    <RedundantFunctionCallGivenDocblockType>
-      <code><![CDATA[array_values]]></code>
-    </RedundantFunctionCallGivenDocblockType>
     <UndefinedMethod>
       <code><![CDATA[resetFullyConnectedStatus]]></code>
       <code><![CDATA[resetLongestEdge]]></code>
@@ -456,111 +389,23 @@
       <code><![CDATA[$referenceRight]]></code>
       <code><![CDATA[$referenceRight]]></code>
     </ArgumentTypeCoercion>
-    <LessSpecificReturnStatement>
-      <code><![CDATA[$edges]]></code>
-    </LessSpecificReturnStatement>
-    <MissingParamType>
-      <code><![CDATA[$queryNode]]></code>
-      <code><![CDATA[$referenceNode]]></code>
-    </MissingParamType>
     <MixedArgument>
-      <code><![CDATA[$label]]></code>
       <code><![CDATA[$longestLeft]]></code>
       <code><![CDATA[$longestRight]]></code>
-      <code><![CDATA[$queryLabel]]></code>
       <code><![CDATA[$queryLeft->radius()]]></code>
-      <code><![CDATA[$queryNode->radius()]]></code>
       <code><![CDATA[$queryRight->radius()]]></code>
-      <code><![CDATA[$querySample]]></code>
-      <code><![CDATA[$referenceLabel]]></code>
-      <code><![CDATA[$referenceSample]]></code>
-      <code><![CDATA[$shortestDistance]]></code>
     </MixedArgument>
-    <MixedArgumentTypeCoercion>
-      <code><![CDATA[$allLabels]]></code>
-    </MixedArgumentTypeCoercion>
-    <MixedArrayAccess>
-      <code><![CDATA[$connectingEdge["vertexFrom"]]]></code>
-      <code><![CDATA[$connectingEdge["vertexTo"]]]></code>
-      <code><![CDATA[$newEdges[$queryNode->getSetId()]["distance"]]]></code>
-      <code><![CDATA[$queryLabels[$queryKey]]]></code>
-      <code><![CDATA[$referenceLabels[$referenceKey]]]></code>
-    </MixedArrayAccess>
-    <MixedArrayOffset>
-      <code><![CDATA[$newEdges[$querySetId]]]></code>
-      <code><![CDATA[$newEdges[$querySetId]]]></code>
-      <code><![CDATA[$newEdges[$querySetId]]]></code>
-      <code><![CDATA[$newEdges[$querySetId]]]></code>
-      <code><![CDATA[$queryLabels[$queryKey]]]></code>
-      <code><![CDATA[$referenceLabels[$referenceKey]]]></code>
-      <code><![CDATA[$vertexSets[$setId1]]]></code>
-      <code><![CDATA[$vertexSets[$setId1]]]></code>
-      <code><![CDATA[$vertexSets[$setId2]]]></code>
-      <code><![CDATA[$vertexToSetId[$connectingEdge["vertexFrom"]]]]></code>
-      <code><![CDATA[$vertexToSetId[$connectingEdge["vertexTo"]]]]></code>
-      <code><![CDATA[$vertexToSetId[$queryLabel]]]></code>
-      <code><![CDATA[$vertexToSetId[$referenceLabel]]]></code>
-    </MixedArrayOffset>
-    <MixedArrayTypeCoercion>
-      <code><![CDATA[$vertexSets[$setId1]]]></code>
-      <code><![CDATA[$vertexSets[$setId2]]]></code>
-    </MixedArrayTypeCoercion>
     <MixedAssignment>
-      <code><![CDATA[$candidateDist]]></code>
-      <code><![CDATA[$connectingEdge]]></code>
-      <code><![CDATA[$currentBound]]></code>
-      <code><![CDATA[$edges[]]]></code>
-      <code><![CDATA[$label]]></code>
-      <code><![CDATA[$longestDistance]]></code>
-      <code><![CDATA[$longestDistance]]></code>
-      <code><![CDATA[$longestDistance]]></code>
       <code><![CDATA[$longestDistance]]></code>
       <code><![CDATA[$longestDistance]]></code>
       <code><![CDATA[$longestLeft]]></code>
       <code><![CDATA[$longestLeft]]></code>
       <code><![CDATA[$longestRight]]></code>
       <code><![CDATA[$longestRight]]></code>
-      <code><![CDATA[$neighborLabel]]></code>
-      <code><![CDATA[$queryKey]]></code>
-      <code><![CDATA[$queryLabel]]></code>
-      <code><![CDATA[$queryLabels]]></code>
-      <code><![CDATA[$querySample]]></code>
-      <code><![CDATA[$querySamples]]></code>
-      <code><![CDATA[$querySetId]]></code>
-      <code><![CDATA[$referenceKey]]></code>
-      <code><![CDATA[$referenceLabel]]></code>
-      <code><![CDATA[$referenceLabels]]></code>
-      <code><![CDATA[$referenceSample]]></code>
-      <code><![CDATA[$referenceSamples]]></code>
-      <code><![CDATA[$referenceSetId]]></code>
-      <code><![CDATA[$setId1]]></code>
-      <code><![CDATA[$setId1]]></code>
-      <code><![CDATA[$setId2]]></code>
-      <code><![CDATA[$setId2]]></code>
-      <code><![CDATA[$shortestDistance]]></code>
-      <code><![CDATA[$vertexToSetId[$vertexLabel]]]></code>
     </MixedAssignment>
-    <MixedMethodCall>
-      <code><![CDATA[dataset]]></code>
-      <code><![CDATA[dataset]]></code>
-      <code><![CDATA[dataset]]></code>
-      <code><![CDATA[dataset]]></code>
-      <code><![CDATA[labels]]></code>
-      <code><![CDATA[labels]]></code>
-      <code><![CDATA[radius]]></code>
-      <code><![CDATA[radius]]></code>
-      <code><![CDATA[samples]]></code>
-      <code><![CDATA[samples]]></code>
-      <code><![CDATA[setLongestDistance]]></code>
-    </MixedMethodCall>
     <MixedOperand>
-      <code><![CDATA[$queryNode->radius()]]></code>
-      <code><![CDATA[2.0 * $queryNode->radius()]]></code>
       <code><![CDATA[min($longestLeft, $longestRight)]]></code>
     </MixedOperand>
-    <MoreSpecificReturnType>
-      <code><![CDATA[list<array{vertexFrom:int|string,vertexTo:int|string,distance:float}>]]></code>
-    </MoreSpecificReturnType>
     <PossiblyNullArgument>
       <code><![CDATA[$queryLeft]]></code>
       <code><![CDATA[$queryLeft]]></code>
@@ -573,9 +418,6 @@
       <code><![CDATA[$referenceRight]]></code>
       <code><![CDATA[$referenceRight]]></code>
     </PossiblyNullArgument>
-    <PossiblyNullArrayOffset>
-      <code><![CDATA[$newEdges]]></code>
-    </PossiblyNullArrayOffset>
     <PossiblyNullReference>
       <code><![CDATA[getLongestDistance]]></code>
       <code><![CDATA[getLongestDistance]]></code>

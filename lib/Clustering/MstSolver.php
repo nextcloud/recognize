@@ -15,6 +15,9 @@ final class MstSolver {
 	private Distance $kernel;
 	private bool $useTrueMst;
 
+	/**
+	 * @param array<array-key,array<array-key,float>>|null $oldCoreDistances
+	 */
 	public function __construct(Labeled $fullDataset, int $maxLeafSize = 20, int $sampleSize = 5, ?Distance $kernel = null, ?array $oldCoreDistances = null, bool $useTrueMst = true) {
 		$this->kernel = $kernel ?? new SquaredDistance();
 
@@ -38,10 +41,18 @@ final class MstSolver {
 		return $this->tree;
 	}
 
+	/**
+	 * @param \OCA\Recognize\Clustering\DualTreeClique $queryNode
+	 * @param \OCA\Recognize\Clustering\DualTreeClique $referenceNode
+	 * @param array<int,array{vertexFrom:int|string,vertexTo:int|string,distance:float}> $newEdges
+	 * @param array<int|string,int> $vertexToSetId
+	 */
 	private function updateEdges($queryNode, $referenceNode, array &$newEdges, array &$vertexToSetId): void {
 		$querySamples = $queryNode->dataset()->samples();
+		/** @var list<int|string> $queryLabels */
 		$queryLabels = $queryNode->dataset()->labels();
 		$referenceSamples = $referenceNode->dataset()->samples();
+		/** @var list<int|string> $referenceLabels */
 		$referenceLabels = $referenceNode->dataset()->labels();
 
 		$longestDistance = 0.0;
@@ -94,8 +105,8 @@ final class MstSolver {
 	/**
 	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique $queryNode
 	 * @param \OCA\Recognize\Clustering\DualTreeBall|\OCA\Recognize\Clustering\DualTreeClique $referenceNode
-	 * @param array $newEdges
-	 * @param array $vertexToSetId
+	 * @param array<int,array{vertexFrom:int|string,vertexTo:int|string,distance:float}> $newEdges
+	 * @param array<int|string,int> $vertexToSetId
 	 * @return void
 	 */
 	private function findSetNeighbors($queryNode, $referenceNode, array &$newEdges, array &$vertexToSetId): void {
@@ -109,12 +120,17 @@ final class MstSolver {
 		// if d(Q,R) > d(Q) then
 		//  return;
 
+		// Initialized defensively (#965): always overwritten by nodeDistance() below.
+		$nodeDistance = 0.0;
 		$nodeDistance = $this->tree->nodeDistance($queryNode, $referenceNode);
 
 		if ($nodeDistance > 0.0) {
 			// Calculate smallest possible bound (i.e., d(Q) ):
 			if ($queryNode->isFullyConnected()) {
-				$currentBound = min($newEdges[$queryNode->getSetId()]["distance"] ?? INF, $queryNode->getLongestDistance());
+				$setId = $queryNode->getSetId();
+				$currentBound = $setId === null
+					? $queryNode->getLongestDistance()
+					: min($newEdges[$setId]["distance"] ?? INF, $queryNode->getLongestDistance());
 			} else {
 				$currentBound = $queryNode->getLongestDistance();
 			}
@@ -182,6 +198,7 @@ final class MstSolver {
 	 * @return list<array{vertexFrom:int|string,vertexTo:int|string,distance:float}>
 	 */
 	public function getMst(): array {
+		/** @var list<array{vertexFrom:int|string,vertexTo:int|string,distance:float}> $edges */
 		$edges = [];
 
 		// MST generation using dual-tree boruvka algorithm
@@ -190,8 +207,10 @@ final class MstSolver {
 
 		$treeRoot->resetFullyConnectedStatus();
 
+		/** @var list<int|string> $allLabels */
 		$allLabels = $this->tree->getDataset()->labels();
 
+		/** @var array<int|string,int> $vertexToSetId */
 		$vertexToSetId = array_combine($allLabels, range(0, count($allLabels) - 1));
 
 		$vertexSets = [];
@@ -210,7 +229,9 @@ final class MstSolver {
 		foreach ($allLabels as $label) {
 			[$coreNeighborLabels, $coreNeighborDistances] = $this->tree->getCoreNeighbors($label);
 
-			$coreDistance = end($coreNeighborDistances);
+			// max(), not end(): neighbor lists shorter than the sample size are
+			// not sorted; getCoreDistance() also uses max().
+			$coreDistance = $coreNeighborDistances === [] ? INF : max($coreNeighborDistances);
 
 			foreach ($coreNeighborLabels as $neighborLabel) {
 				if ($neighborLabel === $label) {
@@ -269,6 +290,7 @@ final class MstSolver {
 
 			if (!empty($newEdges)) {
 				$treeRoot->propagateSetChanges($vertexToSetId);
+				/** @var array<int|string,int> $vertexToSetId */
 			}
 
 			// Clear the array for a set of new edges

@@ -68,7 +68,7 @@ final class HDBSCAN {
 	 * @param Labeled $dataset
 	 * @param int $minClusterSize
 	 * @param int $sampleSize
-	 * @param array $oldCoreDistances
+	 * @param array<array-key,array<array-key,float>> $oldCoreDistances
 	 * @param Distance $kernel
 	 * @param bool $useTrueMst // (Build true or approximate minimum spanning tree)
 	 * @throws \OCA\Recognize\Vendor\Rubix\ML\Exceptions\InvalidArgumentException
