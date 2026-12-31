@@ -9,7 +9,6 @@ namespace OCA\Recognize\Dav\Faces;
 
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
-use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IPreview;
 use OCP\ITagManager;
@@ -19,11 +18,14 @@ use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\ICollection;
 
 final class UnassignedFacesHome implements ICollection {
+	use ChildCountTrait;
+
 	private IUser $user;
 	private FaceDetectionMapper $faceDetectionMapper;
 	private IRootFolder $rootFolder;
 	/** @var list<UnassignedFacePhoto>  */
 	private array $children = [];
+	private bool $childrenLoaded = false;
 	private ITagManager $tagManager;
 	private IPreview $previewManager;
 
@@ -62,8 +64,8 @@ final class UnassignedFacesHome implements ICollection {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	public function getChild($name): UnassignedFacePhoto {
-		if (count($this->children) !== 0) {
-			foreach ($this->getChildren() as $child) {
+		if ($this->childrenLoaded) {
+			foreach ($this->children as $child) {
 				if ($child->getName() === $name) {
 					return $child;
 				}
@@ -80,7 +82,12 @@ final class UnassignedFacesHome implements ICollection {
 			throw new NotFound();
 		}
 
-		return new UnassignedFacePhoto($this->faceDetectionMapper, $detection, $this->rootFolder->getUserFolder($this->user->getUID()), $this->tagManager, $this->previewManager);
+		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
+		$node = $this->findReadableFile($userFolder, $detection->getFileId());
+		if ($node === null) {
+			throw new NotFound();
+		}
+		return new UnassignedFacePhoto($this->faceDetectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node);
 	}
 
 	public function childExists($name): bool {
@@ -97,7 +104,7 @@ final class UnassignedFacesHome implements ICollection {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	public function getChildren(): array {
-		if (count($this->children) !== 0) {
+		if ($this->childrenLoaded) {
 			return $this->children;
 		}
 
@@ -106,7 +113,7 @@ final class UnassignedFacesHome implements ICollection {
 		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
 		$this->children = [];
 		foreach ($detections as $detection) {
-			$node = $userFolder->getFirstNodeById($detection->getFileId());
+			$node = $this->findReadableFile($userFolder, $detection->getFileId());
 			if ($node === null) {
 				continue;
 			}
@@ -116,11 +123,27 @@ final class UnassignedFacesHome implements ICollection {
 				$userFolder,
 				$this->tagManager,
 				$this->previewManager,
-				$node instanceof File ? $node : null
+				$node
 			);
 		}
 
+		$this->childrenLoaded = true;
 		return $this->children;
+	}
+
+	/**
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	protected function getChildFileIds(): array {
+		return $this->faceDetectionMapper->findRejectedFileIdsByUserId($this->user->getUID());
+	}
+
+	/**
+	 * @throws \OCP\Files\NotPermittedException
+	 */
+	protected function getChildUserFolder(): \OCP\Files\Folder {
+		return $this->rootFolder->getUserFolder($this->user->getUID());
 	}
 
 	public function getLastModified(): int {

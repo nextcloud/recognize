@@ -623,14 +623,6 @@
       <code><![CDATA[float|int]]></code>
     </InvalidReturnType>
   </file>
-  <file src="lib/Dav/Faces/FaceRoot.php">
-    <LessSpecificReturnStatement>
-      <code><![CDATA[$child]]></code>
-    </LessSpecificReturnStatement>
-    <MoreSpecificReturnType>
-      <code><![CDATA[FacePhoto]]></code>
-    </MoreSpecificReturnType>
-  </file>
   <file src="lib/Dav/Faces/FacesHome.php">
     <ArgumentTypeCoercion>
       <code><![CDATA[$cluster]]></code>

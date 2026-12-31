@@ -9,11 +9,11 @@ namespace OCA\Recognize\Dav\Faces;
 
 use OCA\Recognize\Db\FaceCluster;
 use OCA\Recognize\Db\FaceClusterMapper;
+use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\DB\Exception;
-use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IPreview;
 use OCP\ITagManager;
@@ -25,6 +25,10 @@ use Sabre\DAV\IMoveTarget;
 use Sabre\DAV\INode;
 
 final class FaceRoot implements ICollection, IMoveTarget {
+	use ChildCountTrait {
+		getChildCount as private countAccessibleChildren;
+	}
+
 	private FaceClusterMapper $clusterMapper;
 	private FaceCluster $cluster;
 	private IUser $user;
@@ -36,8 +40,11 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	 * @var \OCA\Recognize\Dav\Faces\FacePhoto[]
 	 */
 	private array $children = [];
+	private bool $childrenLoaded = false;
+	private ?int $detectionCount = null;
+	private ?string $previewImage = null;
 
-	public function __construct(FaceClusterMapper $clusterMapper, FaceCluster $cluster, IUser $user, FaceDetectionMapper $detectionMapper, IRootFolder $rootFolder, ITagManager $tagManager, IPreview $previewManager) {
+	public function __construct(FaceClusterMapper $clusterMapper, FaceCluster $cluster, IUser $user, FaceDetectionMapper $detectionMapper, IRootFolder $rootFolder, ITagManager $tagManager, IPreview $previewManager, ?int $detectionCount = null) {
 		$this->clusterMapper = $clusterMapper;
 		$this->cluster = $cluster;
 		$this->user = $user;
@@ -45,6 +52,11 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		$this->rootFolder = $rootFolder;
 		$this->tagManager = $tagManager;
 		$this->previewManager = $previewManager;
+		$this->detectionCount = $detectionCount;
+	}
+
+	public function getCluster(): FaceCluster {
+		return $this->cluster;
 	}
 
 	/**
@@ -88,7 +100,7 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	public function getChildren(): array {
-		if (count($this->children) === 0) {
+		if (!$this->childrenLoaded) {
 			// Without face vectors: listing a person with thousands of
 			// detections must not drag every embedding through PHP.
 			$detections = $this->detectionMapper->findByClusterIdWithoutFaceVector($this->cluster->getId());
@@ -98,19 +110,20 @@ final class FaceRoot implements ICollection, IMoveTarget {
 				// Resolve the node once here (permission-checked through the
 				// user folder) and hand it to the FacePhoto, instead of
 				// looking it up again for every property of every child.
-				$node = $userFolder->getFirstNodeById($detection->getFileId());
+				$node = $this->findReadableFile($userFolder, $detection->getFileId());
 				if ($node === null) {
 					continue;
 				}
-				$this->children[] = new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node instanceof File ? $node : null);
+				$this->children[] = new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node);
 			}
+			$this->childrenLoaded = true;
 		}
 		return $this->children;
 	}
 
 	public function getChild($name): FacePhoto {
-		if (count($this->children) !== 0) {
-			foreach ($this->getChildren() as $child) {
+		if ($this->childrenLoaded) {
+			foreach ($this->children as $child) {
 				if ($child->getName() === $name) {
 					return $child;
 				}
@@ -126,7 +139,12 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		if ($detection->getUserId() !== $this->user->getUID() || $detection->getClusterId() !== $this->cluster->getId()) {
 			throw new NotFound();
 		}
-		return new FacePhoto($this->detectionMapper, $detection, $this->rootFolder->getUserFolder($this->user->getUID()), $this->tagManager, $this->previewManager);
+		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
+		$node = $this->findReadableFile($userFolder, $detection->getFileId());
+		if ($node === null) {
+			throw new NotFound();
+		}
+		return new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node);
 	}
 
 	public function childExists($name): bool {
@@ -143,16 +161,18 @@ final class FaceRoot implements ICollection, IMoveTarget {
 			if ($sourceNode->getFaceDetection()->getUserId() !== $this->user->getUID()) {
 				throw new Forbidden('Not allowed to move face detections of other users');
 			}
-			// Listing entities may not carry the face vector; reload the full
-			// detection before updating it, so the vector is never
-			// overwritten with null.
-			try {
-				$detection = $this->detectionMapper->find($sourceNode->getFaceDetection()->getId());
-			} catch (DoesNotExistException $e) {
-				throw new NotFound('Face detection not found');
+			$sourceNode->getFaceDetection()->setClusterId($this->cluster->getId());
+			$this->detectionMapper->update($sourceNode->getFaceDetection());
+			// A new detection may be a better preview than the stored one;
+			// clear the reference so the next read picks the best face again.
+			if ($this->cluster->getPreviewDetectionId() !== null) {
+				$this->cluster->setPreviewDetectionId(null);
+				$this->clusterMapper->update($this->cluster);
 			}
-			$detection->setClusterId($this->cluster->getId());
-			$this->detectionMapper->update($detection);
+			$this->detectionMapper->invalidatePreviewDetectionCache($this->cluster->getId());
+			$this->previewImage = null;
+			$this->childrenLoaded = false;
+			$this->detectionCount = null;
 			return true;
 		}
 		throw new Forbidden('Not a photo with a detected face, you can only move photos from the faces collection or the unassigned-faces here');
@@ -173,11 +193,76 @@ final class FaceRoot implements ICollection, IMoveTarget {
 		return 0;
 	}
 
+	/**
+	 * Number of children for the nbItems DAV property. FacesHome preloads
+	 * the counts of all persons in the overview in one grouped query; when
+	 * no preloaded count is available (single person lookup), fall back to
+	 * the permission-checked count from ChildCountTrait.
+	 */
+	public function getChildCount(): int {
+		if ($this->detectionCount !== null) {
+			return $this->detectionCount;
+		}
+		return $this->countAccessibleChildren();
+	}
+
+	/**
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	protected function getChildFileIds(): array {
+		return $this->detectionMapper->findFileIdsByClusterId($this->cluster->getId());
+	}
+
+	/**
+	 * @throws \OCP\Files\NotPermittedException
+	 */
+	protected function getChildUserFolder(): \OCP\Files\Folder {
+		return $this->rootFolder->getUserFolder($this->user->getUID());
+	}
+
 	public function getPreviewImage() : string {
+		if ($this->previewImage === null) {
+			$detection = $this->findPreviewDetection();
+			$this->previewImage = json_encode([
+				'fileid' => $detection->getFileId(),
+				'detection' => $detection->toArray()
+			], \JSON_THROW_ON_ERROR);
+		}
+		return $this->previewImage;
+	}
+
+	/**
+	 * The detection to show as this person's preview image. A stored
+	 * reference (preview_detection_id on the cluster) is reused when it
+	 * still points to a detection of this cluster; otherwise the best
+	 * detection is selected and stored. That makes deletion/moves of the
+	 * referenced detection self-healing: it either no longer exists or no
+	 * longer belongs to the cluster, and the selection falls back to
+	 * recomputing.
+	 *
+	 * @throws \OCP\DB\Exception
+	 */
+	private function findPreviewDetection(): FaceDetection {
+		$previewDetectionId = $this->cluster->getPreviewDetectionId();
+		if ($previewDetectionId !== null) {
+			try {
+				// Without the face vector: the preview only needs ids/geometry.
+				$detection = $this->detectionMapper->findWithoutFaceVector($previewDetectionId);
+				if ($detection->getClusterId() === $this->cluster->getId()) {
+					return $detection;
+				}
+			} catch (DoesNotExistException $e) {
+				// Referenced detection was deleted; recompute below.
+			}
+			// The memoized selection of this request may still hold the
+			// stale detection; drop it so the recomputation is fresh.
+			$this->detectionMapper->invalidatePreviewDetectionCache($this->cluster->getId());
+		}
+
 		$detection = $this->detectionMapper->findDetectionForPreviewImageByClusterId($this->cluster->getId());
-		return json_encode([
-			'fileid' => $detection->getFileId(),
-			'detection' => $detection->toArray()
-		], \JSON_THROW_ON_ERROR);
+		$this->cluster->setPreviewDetectionId($detection->getId());
+		$this->clusterMapper->update($this->cluster);
+		return $detection;
 	}
 }
