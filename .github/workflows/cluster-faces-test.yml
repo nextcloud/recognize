@@ -255,6 +255,9 @@ jobs:
           path: data/nextcloud.db
           key: ${{ runner.os }}-${{ matrix.server-versions }}-${{ hashFiles('data/admin/files/**', 'apps/recognize/src/classifier_faces.js', 'apps/recognize/lib/Classifiers/Classifier.php', 'apps/recognize/lib/Classifiers/Images/ClusteringFaceClassifier.php') }}-${{ matrix.pure-js-mode }}
 
+      - name: Install app dependencies after cache restore
+        run: ./occ maintenance:repair --include-expensive
+
       - name: Run classifier
         if: steps.db-cache.outputs.cache-hit != 'true'
         env:
