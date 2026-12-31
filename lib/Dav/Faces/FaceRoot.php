@@ -9,11 +9,11 @@ namespace OCA\Recognize\Dav\Faces;
 
 use OCA\Recognize\Db\FaceCluster;
 use OCA\Recognize\Db\FaceClusterMapper;
-use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\DB\Exception;
+use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IPreview;
 use OCP\ITagManager;
@@ -93,12 +93,21 @@ final class FaceRoot implements ICollection, IMoveTarget {
 	 */
 	public function getChildren(): array {
 		if (count($this->children) === 0) {
-			$detections = $this->detectionMapper->findByClusterId($this->cluster->getId());
+			// Without face vectors: listing a person with thousands of
+			// detections must not drag every embedding through PHP.
+			$detections = $this->detectionMapper->findByClusterIdWithoutFaceVector($this->cluster->getId());
 			$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
-			$detectionsWithFile = array_filter($detections, fn (FaceDetection $detection): bool => $userFolder->getFirstNodeById($detection->getFileId()) !== null);
-			$this->children = array_map(function (FaceDetection $detection) use ($userFolder) {
-				return new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager);
-			}, $detectionsWithFile);
+			$this->children = [];
+			foreach ($detections as $detection) {
+				// Resolve the node once here (permission-checked through the
+				// user folder) and hand it to the FacePhoto, instead of
+				// looking it up again for every property of every child.
+				$node = $userFolder->getFirstNodeById($detection->getFileId());
+				if ($node === null) {
+					continue;
+				}
+				$this->children[] = new FacePhoto($this->detectionMapper, $detection, $userFolder, $this->tagManager, $this->previewManager, $node instanceof File ? $node : null);
+			}
 		}
 		return $this->children;
 	}

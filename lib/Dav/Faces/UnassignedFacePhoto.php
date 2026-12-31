@@ -9,6 +9,7 @@ namespace OCA\Recognize\Dav\Faces;
 
 use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
+use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\IPreview;
 use OCP\ITagManager;
@@ -17,8 +18,8 @@ use Sabre\DAV\Exception\Forbidden;
 
 final class UnassignedFacePhoto extends FacePhoto {
 
-	public function __construct(FaceDetectionMapper $detectionMapper, FaceDetection $faceDetection, Folder $userFolder, ITagManager $tagManager, IPreview $preview) {
-		parent::__construct($detectionMapper, $faceDetection, $userFolder, $tagManager, $preview);
+	public function __construct(FaceDetectionMapper $detectionMapper, FaceDetection $faceDetection, Folder $userFolder, ITagManager $tagManager, IPreview $preview, ?File $file = null) {
+		parent::__construct($detectionMapper, $faceDetection, $userFolder, $tagManager, $preview, $file);
 	}
 
 	#[Override]

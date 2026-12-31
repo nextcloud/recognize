@@ -7,9 +7,9 @@
 declare(strict_types=1);
 namespace OCA\Recognize\Dav\Faces;
 
-use OCA\Recognize\Db\FaceDetection;
 use OCA\Recognize\Db\FaceDetectionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IPreview;
 use OCP\ITagManager;
@@ -101,18 +101,24 @@ final class UnassignedFacesHome implements ICollection {
 			return $this->children;
 		}
 
-		$detections = $this->faceDetectionMapper->findRejectedByUserId($this->user->getUID());
+		// Without face vectors: see FaceRoot::getChildren().
+		$detections = $this->faceDetectionMapper->findRejectedByUserIdWithoutFaceVector($this->user->getUID());
 		$userFolder = $this->rootFolder->getUserFolder($this->user->getUID());
-		$detectionsWithFile = array_filter($detections, fn (FaceDetection $detection): bool =>
-			$userFolder->getFirstNodeById($detection->getFileId()) !== null);
-		$this->children = array_values(array_map(fn (FaceDetection $detection): UnassignedFacePhoto
-			=> new UnassignedFacePhoto(
+		$this->children = [];
+		foreach ($detections as $detection) {
+			$node = $userFolder->getFirstNodeById($detection->getFileId());
+			if ($node === null) {
+				continue;
+			}
+			$this->children[] = new UnassignedFacePhoto(
 				$this->faceDetectionMapper,
 				$detection,
-				$this->rootFolder->getUserFolder($this->user->getUID()),
+				$userFolder,
 				$this->tagManager,
-				$this->previewManager
-			), $detectionsWithFile));
+				$this->previewManager,
+				$node instanceof File ? $node : null
+			);
+		}
 
 		return $this->children;
 	}
