@@ -10,6 +10,7 @@ OC.L10N.register(
     "{time} ago" : "Prije {time}",
     "Status" : "Status",
     "Background jobs" : "Pozadinski zadaci",
+    "Nature" : "Priroda",
     "Architecture" : "Arhitektura",
     "Landscape" : "Pejzaž",
     "Portrait" : "Portret",

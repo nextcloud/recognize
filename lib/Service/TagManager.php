@@ -126,6 +126,44 @@ final class TagManager {
 	}
 
 	/**
+	 * Returns the ids of the given files that carry at least one of the
+	 * named tags. Resolves the tag ids once and fetches all file-tag
+	 * relations in one (server-side chunked) query, instead of resolving
+	 * tag objects per file like getTagsForFiles() does. Tags that do not
+	 * exist (yet) simply match nothing; none are created here.
+	 *
+	 * @param list<string> $fileIds
+	 * @param list<string> $tagNames
+	 * @return list<string>
+	 */
+	public function findFileIdsWithTags(array $fileIds, array $tagNames): array {
+		if ($fileIds === [] || $tagNames === []) {
+			return [];
+		}
+		$tagIds = [];
+		foreach ($tagNames as $tagName) {
+			try {
+				$tagIds[] = $this->tagManager->getTag($tagName, true, true)->getId();
+			} catch (TagNotFoundException) {
+				// Tag does not exist yet; it cannot match any file.
+			}
+		}
+		if ($tagIds === []) {
+			return [];
+		}
+		/** @var array<array-key, list<string>> $tagsByFile */
+		$tagsByFile = $this->objectMapper->getTagIdsForObjects($fileIds, 'files');
+		$found = [];
+		foreach ($tagsByFile as $fileId => $fileTagIds) {
+			if (array_intersect($fileTagIds, $tagIds) !== []) {
+				// Numeric string keys are cast to int by PHP.
+				$found[] = (string)$fileId;
+			}
+		}
+		return $found;
+	}
+
+	/**
 	 * Returns the ids of the given files that already carry the processed tag.
 	 * Unlike getTagsForFiles() this only resolves tag ids, so the whole batch
 	 * is fetched with a single query instead of one query per file.

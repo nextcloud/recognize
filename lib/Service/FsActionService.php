@@ -31,6 +31,8 @@ use OCP\Files\NotPermittedException;
 use Psr\Log\LoggerInterface;
 
 final class FsActionService {
+	private const QUEUE_FLUSH_THRESHOLD = 1000;
+
 	public const BATCH_SIZE = 1000;
 
 	public function __construct(
@@ -248,15 +250,29 @@ final class FsActionService {
 				return;
 			}
 			// For normal inserts we probably get one event per node, but, when removing an ignore file,
-			// we only get the folder passed here, so we recurse.
+			// we only get the folder passed here, so we recurse. The files are
+			// collected and queued in batches per model instead of with per-file
+			// existence checks and inserts, flushing every QUEUE_FLUSH_THRESHOLD
+			// files to keep memory bounded for very large subtrees.
+			/** @var array<string,list<QueueFile>> $byModel */
+			$byModel = [];
+			$collected = 0;
+			$flush = function () use (&$byModel, &$collected): void {
+				foreach ($byModel as $model => $queueFiles) {
+					$this->flushQueueFiles($model, $queueFiles);
+				}
+				$byModel = [];
+				$collected = 0;
+			};
 			try {
 				/** @var Folder $node */
 				foreach ($node->getDirectoryListing() as $child) {
-					$this->onCreation($child);
+					$this->collectQueueFiles($child, $byModel, $collected, $flush);
 				}
 			} catch (NotFoundException $e) {
 				$this->logger->debug($e->getMessage(), ['exception' => $e]);
 			}
+			$flush();
 			return;
 		}
 
@@ -300,6 +316,95 @@ final class FsActionService {
 		} catch (Exception $e) {
 			$this->logger->error('Failed to add file to queue', ['exception' => $e]);
 			return;
+		}
+	}
+
+	/**
+	 * Collect the queue entries for a folder subtree, grouped by model.
+	 * Mirrors the per-file checks of onCreation() for single files.
+	 *
+	 * @param array<string, list<QueueFile>> $byModel
+	 * @param int $collected Number of files collected since the last flush
+	 * @param callable(): void $flush
+	 * @throws \OCP\DB\Exception
+	 * @throws \OCP\Files\InvalidPathException
+	 */
+	private function collectQueueFiles(Node $node, array &$byModel, int &$collected, callable $flush): void {
+		if ($node->getType() === FileInfo::TYPE_FOLDER) {
+			if ($this->ignoreService->isExcludedFolderPath($node->getInternalPath())) {
+				return;
+			}
+			try {
+				/** @var Folder $node */
+				foreach ($node->getDirectoryListing() as $child) {
+					$this->collectQueueFiles($child, $byModel, $collected, $flush);
+				}
+			} catch (NotFoundException $e) {
+				$this->logger->debug($e->getMessage(), ['exception' => $e]);
+			}
+			return;
+		}
+
+		$storageId = $node->getMountPoint()->getNumericStorageId();
+		if ($storageId === null) {
+			$this->logger->debug('Storage ID is null for node ' . $node->getId());
+			return;
+		}
+
+		if ($this->isFileIgnored($node)) {
+			$this->logger->debug('File ignored, skipping: ' . $node->getId());
+			return;
+		}
+
+		$queueFile = new QueueFile();
+		$queueFile->setStorageId($storageId);
+		$queueFile->setRootId($node->getMountPoint()->getStorageRootId());
+		try {
+			$queueFile->setFileId($node->getId());
+		} catch (InvalidPathException|NotFoundException $e) {
+			$this->logger->warning($e->getMessage(), ['exception' => $e]);
+			return;
+		}
+		$queueFile->setUpdate(false);
+
+		$queued = false;
+		if (in_array($node->getMimetype(), Constants::IMAGE_FORMATS)) {
+			$byModel[ImagenetClassifier::MODEL_NAME][] = $queueFile;
+			$byModel[ClusteringFaceClassifier::MODEL_NAME][] = $queueFile;
+			$queued = true;
+		}
+		if (in_array($node->getMimetype(), Constants::VIDEO_FORMATS)) {
+			$byModel[MovinetClassifier::MODEL_NAME][] = $queueFile;
+			$queued = true;
+		}
+		if (in_array($node->getMimetype(), Constants::AUDIO_FORMATS)) {
+			$byModel[MusicnnClassifier::MODEL_NAME][] = $queueFile;
+			$queued = true;
+		}
+		if ($queued) {
+			$collected++;
+			if ($collected >= self::QUEUE_FLUSH_THRESHOLD) {
+				$flush();
+			}
+		}
+	}
+
+	/**
+	 * @param list<QueueFile> $queueFiles
+	 */
+	private function flushQueueFiles(string $model, array $queueFiles): void {
+		if ($queueFiles === []) {
+			return;
+		}
+		try {
+			$this->queue->insertIntoQueueBatch($model, $queueFiles);
+		} catch (Exception $e) {
+			$count = count($queueFiles);
+			$this->logger->error('Failed to add ' . $count . ' files to queue for model ' . $model, [
+				'exception' => $e,
+				'model' => $model,
+				'count' => $count,
+			]);
 		}
 	}
 

@@ -65,6 +65,45 @@ final class TagManagerTest extends TestCase {
 		$this->assertSame([], $this->tagManager->getProcessedFileIds([]));
 	}
 
+	public function testFindFileIdsWithTags(): void {
+		$tagManager = $this->createMock(ISystemTagManager::class);
+		$objectMapper = $this->createMock(ISystemTagObjectMapper::class);
+		$manager = new TagManager($tagManager, $objectMapper, $this->createMock(IEventDispatcher::class));
+
+		$architecture = $this->createMock(ISystemTag::class);
+		$architecture->method('getId')->willReturn('10');
+		$tagManager->method('getTag')
+			->willReturnCallback(static function (string $name) use ($architecture): ISystemTag {
+				if ($name === 'Architecture') {
+					return $architecture;
+				}
+				throw new TagNotFoundException();
+			});
+		$objectMapper->method('getTagIdsForObjects')
+			->willReturn([
+				'1' => ['10'],
+				'2' => ['99'],
+				'3' => [],
+			]);
+
+		$this->assertSame(['1'], $manager->findFileIdsWithTags(['1', '2', '3'], ['Architecture', 'Tower']));
+	}
+
+	public function testFindFileIdsWithTagsWhenNoTagExists(): void {
+		$tagManager = $this->createMock(ISystemTagManager::class);
+		$objectMapper = $this->createMock(ISystemTagObjectMapper::class);
+		$objectMapper->expects($this->never())->method('getTagIdsForObjects');
+		$manager = new TagManager($tagManager, $objectMapper, $this->createMock(IEventDispatcher::class));
+
+		$tagManager->method('getTag')
+			->willReturnCallback(static function (): ISystemTag {
+				throw new TagNotFoundException();
+			});
+
+		$this->assertSame([], $manager->findFileIdsWithTags(['1'], ['Architecture']));
+		$this->assertSame([], $manager->findFileIdsWithTags([], ['Architecture']));
+	}
+
 	public function testGetProcessedFileIdsWithoutMatches(): void {
 		$this->objectMapper->method('getTagIdsForObjects')->willReturn([
 			'10' => ['2'],
