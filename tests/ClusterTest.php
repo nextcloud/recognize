@@ -124,7 +124,8 @@ class ClusterTest extends TestCase {
 		$centroid = FaceClusterAnalyzer::calculateCentroidOfDetections($detections);
 		$distance = new Euclidean();
 		$distanceValue = $distance->compute($centroid, $detectionToRemove->getVector());
-		$detectionToRemove->setThreshold($distanceValue);
+		// Leave a small margin: the recomputed centroid can differ by floating-point rounding.
+		$detectionToRemove->setThreshold($distanceValue * 0.999);
 		$detectionToRemove->setClusterId(null);
 		$this->faceDetectionMapper->update($detectionToRemove);
 
