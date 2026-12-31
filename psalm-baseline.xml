@@ -961,20 +961,6 @@
     </UndefinedDocblockClass>
   </file>
   <file src="lib/Service/IgnoreService.php">
-    <MixedAssignment>
-      <code><![CDATA[$result]]></code>
-    </MixedAssignment>
-    <MixedMethodCall>
-      <code><![CDATA[andWhere]]></code>
-      <code><![CDATA[andWhere]]></code>
-      <code><![CDATA[eq]]></code>
-      <code><![CDATA[executeQuery]]></code>
-      <code><![CDATA[fetchAll]]></code>
-      <code><![CDATA[in]]></code>
-    </MixedMethodCall>
-    <MixedReturnStatement>
-      <code><![CDATA[$this->inMemoryCache[$cacheKey]]]></code>
-    </MixedReturnStatement>
     <RedundantConditionGivenDocblockType>
       <code><![CDATA[$directories !== null]]></code>
     </RedundantConditionGivenDocblockType>
@@ -1010,19 +996,9 @@
       <code><![CDATA[in]]></code>
       <code><![CDATA[in]]></code>
       <code><![CDATA[like]]></code>
-      <code><![CDATA[notLike]]></code>
-      <code><![CDATA[notLike]]></code>
-      <code><![CDATA[notLike]]></code>
-      <code><![CDATA[notLike]]></code>
       <code><![CDATA[orX]]></code>
       <code><![CDATA[whereStorageId]]></code>
     </MixedMethodCall>
-    <MixedReturnStatement>
-      <code><![CDATA[$qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%'))]]></code>
-      <code><![CDATA[$qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%'))]]></code>
-      <code><![CDATA[$qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%'))]]></code>
-      <code><![CDATA[$qb->expr()->notLike('path', $qb->createNamedParameter($path ? $path . '/%' : '%'))]]></code>
-    </MixedReturnStatement>
   </file>
   <file src="lib/Service/TagManager.php">
     <PossiblyFalseArgument>

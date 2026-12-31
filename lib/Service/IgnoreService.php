@@ -17,12 +17,93 @@ use OCP\IDBConnection;
 final class IgnoreService {
 	private array $inMemoryCache = [];
 	private ICache $localCache;
+	/** @var list<string>|null */
+	private ?array $excludedFolderNames = null;
 
 	public function __construct(
 		private IDBConnection $db,
 		ICacheFactory $cacheFactory,
-		private IFilesMetadataManager $metadataManager) {
+		private IFilesMetadataManager $metadataManager,
+		private SettingsService $settingsService) {
 		$this->localCache = $cacheFactory->createLocal('recognize-ignored-directories');
+	}
+
+	/**
+	 * Parse the `ignore.excludedFolders` setting into a list of plain folder
+	 * names. Entries are comma/newline separated; anything that is not a
+	 * single path segment (contains a slash, or is `.`/`..`) is dropped so a
+	 * misconfigured value cannot turn into a path pattern.
+	 *
+	 * @return list<string>
+	 */
+	public static function parseExcludedFolderNames(string $setting): array {
+		$names = [];
+		foreach (preg_split('/[,\r\n]+/', $setting) ?: [] as $name) {
+			$name = trim($name);
+			if ($name === '' || $name === '.' || $name === '..' || str_contains($name, '/') || str_contains($name, '\\')) {
+				continue;
+			}
+			if (!in_array($name, $names, true)) {
+				$names[] = $name;
+			}
+		}
+		return $names;
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	public function getExcludedFolderNames(): array {
+		if ($this->excludedFolderNames === null) {
+			$this->excludedFolderNames = self::parseExcludedFolderNames($this->settingsService->getSetting('ignore.excludedFolders'));
+		}
+		return $this->excludedFolderNames;
+	}
+
+	/**
+	 * Whether $path is inside (or exactly is) one of the ignored directories.
+	 * The exact match matters for folder nodes themselves, which the previous
+	 * `dir . '/'` prefix-only check missed when a folder was moved (#1204).
+	 * Comparison is case-insensitive, as before.
+	 *
+	 * @param list<string> $ignoredDirectories
+	 */
+	public static function isPathIgnored(string $path, array $ignoredDirectories): bool {
+		foreach ($ignoredDirectories as $ignoredDirectory) {
+			if ($ignoredDirectory === '') {
+				return true;
+			}
+			if (strcasecmp($path, $ignoredDirectory) === 0 || stripos($path, $ignoredDirectory . '/') === 0) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether any segment of $path is an excluded folder name.
+	 * Case-insensitive, like isPathIgnored(), so the live-event checks agree
+	 * with the marker checks (the crawl's name lookup additionally depends
+	 * on the database collation, as it does for marker files).
+	 *
+	 * @param list<string> $excludedNames
+	 */
+	public static function hasExcludedSegment(string $path, array $excludedNames): bool {
+		if ($excludedNames === []) {
+			return false;
+		}
+		foreach (explode('/', $path) as $segment) {
+			foreach ($excludedNames as $excludedName) {
+				if (strcasecmp($segment, $excludedName) === 0) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	public function isExcludedFolderPath(string $internalPath): bool {
+		return self::hasExcludedSegment($internalPath, $this->getExcludedFolderNames());
 	}
 
 	/**
@@ -30,6 +111,9 @@ final class IgnoreService {
 	 * @param string[] $ignoreMarkers
 	 * @return list<string>
 	 * @throws \OCP\DB\Exception
+	 * @psalm-suppress MixedMethodCall
+	 * @psalm-suppress MixedAssignment
+	 * @psalm-suppress MixedReturnStatement
 	 */
 	public function getIgnoredDirectories(int $storageId, array $ignoreMarkers): array {
 		$cacheKey = $storageId . '-' . implode(',', $ignoreMarkers);
@@ -60,5 +144,7 @@ final class IgnoreService {
 	public function clearCacheForStorage(int $storageId) : void {
 		$this->inMemoryCache = [];
 		$this->localCache->clear($storageId . '-');
+		// The memoized names are per-process only; re-read them next time.
+		$this->excludedFolderNames = null;
 	}
 }
