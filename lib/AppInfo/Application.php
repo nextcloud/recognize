@@ -15,6 +15,7 @@ use OCA\Recognize\Dav\Faces\PropFindPlugin;
 use OCA\Recognize\Hooks\ContactPhotoTrashListener;
 use OCA\Recognize\Hooks\FileListener;
 use OCA\Recognize\Hooks\UserDeletedListener;
+use OCA\Recognize\Service\ProcessingErrors;
 use OCA\Recognize\TaskProcessing\AudioClassificationTaskType;
 use OCA\Recognize\TaskProcessing\ImageClassificationTaskType;
 use OCA\Recognize\TaskProcessing\ImageFaceRecognitionTaskType;
@@ -32,6 +33,8 @@ use OCP\Files\Events\Node\NodeCreatedEvent;
 use OCP\Files\Events\Node\NodeDeletedEvent;
 use OCP\Files\Events\Node\NodeRenamedEvent;
 use OCP\Files\Events\NodeRemovedFromCache;
+use OCP\IRequest;
+use OCP\Log\BeforeMessageLoggedEvent;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use OCP\User\Events\UserDeletedEvent;
@@ -85,6 +88,14 @@ final class Application extends App implements IBootstrap {
 	 */
 	public function boot(IBootContext $context): void {
 		$eventDispatcher = \OCP\Server::get(IEventDispatcher::class);
+		// Only listen during requests from the ExApp, not on every Nextcloud request.
+		if (\OCP\Server::get(IRequest::class)->getHeader('ex-app-id') === 'recognize_backend') {
+			$eventDispatcher->addListener(BeforeMessageLoggedEvent::class, function (BeforeMessageLoggedEvent $event): void {
+				if ($event->getApp() === 'recognize_backend') {
+					$this->getContainer()->get(ProcessingErrors::class)->record($event);
+				}
+			});
+		}
 		$eventDispatcher->addListener(SabrePluginAddEvent::class, function (SabrePluginAddEvent $event): void {
 			$server = $event->getServer();
 

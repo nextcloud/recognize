@@ -9,6 +9,18 @@
 		<figure v-if="loading" class="icon-loading loading" />
 		<figure v-if="!loading && success" class="icon-checkmark success" />
 		<NcSettingsSection :name="t('recognize', 'Status')">
+			<NcNoteCard v-if="processingErrors.length" type="warning">
+				<details>
+					<summary>{{ n('recognize', 'Processing errors reported for %n file', 'Processing errors reported for %n files', processingErrors.length) }}</summary>
+					<p>{{ t('recognize', 'Showing up to 50 recent files. Resolved errors may still appear. Paths are shown only for files you can read.') }}</p>
+					<ul>
+						<li v-for="file in processingErrors" :key="file.id">
+							<bdi v-if="file.path">{{ file.path }}</bdi>
+							{{ t('recognize', 'File ID: {id}', { id: file.id }) }}
+						</li>
+					</ul>
+				</details>
+			</NcNoteCard>
 			<NcNoteCard v-if="modelsDownloaded" show-alert type="success">
 				{{ t('recognize', 'The machine learning models have been downloaded successfully.') }}
 			</NcNoteCard>
@@ -543,6 +555,7 @@ export default {
 			success: false,
 			error: '',
 			count: -1,
+			processingErrors: loadState('recognize', 'processingErrors', []),
 			countQueued: null,
 			settings: SETTINGS.reduce((obj, key) => ({ ...obj, [key]: '' }), {}),
 			timeout: null,

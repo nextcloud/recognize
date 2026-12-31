@@ -7,6 +7,7 @@
 declare(strict_types=1);
 namespace OCA\Recognize\Settings;
 
+use OCA\Recognize\Service\ProcessingErrors;
 use OCA\Recognize\Service\SettingsService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\TemplateResponse;
@@ -18,6 +19,7 @@ final class AdminSettings implements ISettings {
 		private IInitialState $initialState,
 		private SettingsService $settingsService,
 		private IAppManager $appManager,
+		private ProcessingErrors $processingErrors,
 	) {
 	}
 
@@ -25,6 +27,7 @@ final class AdminSettings implements ISettings {
 	 * @return TemplateResponse
 	 */
 	public function getForm(): TemplateResponse {
+		$this->initialState->provideInitialState('processingErrors', $this->processingErrors->getFiles());
 		$settings = $this->settingsService->getAll();
 		$this->initialState->provideInitialState('settings', $settings);
 
