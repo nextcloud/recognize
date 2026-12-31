@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### New
+
+* feat(faces): add the `clusterFaces.provider` setting (`local` or `external`) to select the face clustering provider. In `external` mode the built-in clustering job, command and analyzer return without changing clusters, so external providers such as the recognize_backend grouping bridge can own the groups without patching PHP files
+
 ## [13.2.1] - 2026-11-23
 
 ### Fixed

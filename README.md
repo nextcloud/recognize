@@ -132,6 +132,18 @@ Recognized people can be linked to the contacts of the Contacts app. Once a day,
 
 Automatic linking can be turned off in the admin settings and runs on demand with `occ recognize:link-contacts`. With the TaskProcessing backend, the contact photos are analyzed asynchronously: they are written to a hidden folder `.recognize-contact-photos` in the home folder of the user, which is excluded from recognition, handed to the TaskProcessing provider, and deleted once their analysis is done. The people are linked as soon as the results arrive.
 
+#### Face clustering providers
+
+By default Recognize groups detected faces with its built-in face clustering (`clusterFaces.provider=local`). If an external provider owns the people groups, for example the `recognize_backend` ExApp with the `smart-face-recognition` grouping bridge, turn the built-in clustering off:
+
+```bash
+occ config:app:set recognize clusterFaces.provider --value=external
+```
+
+In `external` mode the local `ClusterFacesJob` and `occ recognize:cluster-faces` return without changing any clusters, so the two clustering implementations cannot overwrite each other. The external provider must observe face detections and update the Recognize cluster tables itself; Recognize does not push data to it. Only `local` and `external` are accepted values.
+
+To switch back to the built-in clustering, stop the external provider first, set `clusterFaces.provider` back to `local`, and run `occ recognize:cluster-faces`. This avoids running both providers against the same clusters at the same time.
+
 #### Ignoring directories
 
 If you want path/to/your/folder/* to be excluded from image recognition, add a file `path/to/your/folder/.noimage`. If you want to exclude it from music genre recognition, add a file `path/to/your/folder/.nomusic`. If you want to exclude it from video recognition, add a file `path/to/your/folder/.novideo`. If you want to exclude it from all recognition, add a file `path/to/your/folder/.nomedia`.

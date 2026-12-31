@@ -758,7 +758,7 @@ class ClassifierTest extends TestCase {
 	/**
 	 * @return array
 	 */
-	public function classifierFilesProvider() {
+	public static function classifierFilesProvider() {
 		return [
 			['alpine.JPG', ImagenetClassifier::MODEL_NAME, 'Alpine'],
 			['eiffeltower.jpg', LandmarksClassifier::MODEL_NAME, 'Eiffel Tower'],
@@ -770,7 +770,7 @@ class ClassifierTest extends TestCase {
 	/**
 	 * @return array
 	 */
-	public function ignoreAudioFilesProvider() {
+	public static function ignoreAudioFilesProvider() {
 		return [
 			['.nomusic'],
 			['.nomedia']
@@ -780,7 +780,7 @@ class ClassifierTest extends TestCase {
 	/**
 	 * @return array
 	 */
-	public function ignoreVideoFilesProvider() {
+	public static function ignoreVideoFilesProvider() {
 		return [
 			['.novideo'],
 			['.nomedia']
@@ -790,7 +790,7 @@ class ClassifierTest extends TestCase {
 	/**
 	 * @return array
 	 */
-	public function ignoreImageFilesProvider() {
+	public static function ignoreImageFilesProvider() {
 		return [
 			['.noimage'],
 			['.nomedia']
