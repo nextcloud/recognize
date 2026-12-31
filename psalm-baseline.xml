@@ -937,9 +937,6 @@
     <ArgumentTypeCoercion>
       <code><![CDATA[$unclusteredDetections[$detectionKey]->getVector()]]></code>
     </ArgumentTypeCoercion>
-    <PossiblyFalseArgument>
-      <code><![CDATA[$clusterId]]></code>
-    </PossiblyFalseArgument>
   </file>
   <file src="lib/Service/FsActionService.php">
     <RedundantCast>
